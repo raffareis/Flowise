@@ -10,7 +10,10 @@ import { MigrationInterface, QueryRunner } from 'typeorm'
  */
 export class AddNameToChatMessage1796853600000 implements MigrationInterface {
     public async up(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`ALTER TABLE "chat_message" ADD COLUMN IF NOT EXISTS "name" TEXT;`)
+        // Checked first on purpose: ALTER TABLE takes an ACCESS EXCLUSIVE lock on chat_message even when
+        // IF NOT EXISTS makes it a no-op, and in production the column is already there on a busy table.
+        const columnExists = await queryRunner.hasColumn('chat_message', 'name')
+        if (!columnExists) await queryRunner.query(`ALTER TABLE "chat_message" ADD COLUMN IF NOT EXISTS "name" TEXT;`)
     }
 
     public async down(): Promise<void> {
