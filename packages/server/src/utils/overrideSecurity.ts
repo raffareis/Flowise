@@ -1,0 +1,69 @@
+import { ICommonObject } from 'flowise-components'
+import { INodeOverrides, IVariableOverride } from '../Interface'
+
+/**
+ * Xmacna override gate.
+ *
+ * Upstream applies the overrideConfig of a prediction request (node parameters and vars) only to what
+ * the chatflow allow-lists in apiConfig.overrideConfig. The Xmacna bots predate that allow-list: every
+ * request overrides the memory prefixes and a set of vars, and the production chatflows have no
+ * apiConfig. FLOWISE_DISABLE_OVERRIDE_SECURITY=true keeps them working by lifting the gate.
+ *
+ * Transition mode: the flag does not win over a chatflow whose apiConfig.overrideConfig.status is on.
+ * That chatflow is gated by its own allow-list even with the flag set, so chatflows can be migrated
+ * one at a time and the flag switched off last. With the flag unset this is plain upstream behaviour.
+ */
+export const isOverrideSecurityDisabled = (): boolean => process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY === 'true'
+
+/**
+ * Allow-lists handed out when the gate is lifted for a chatflow. They are compared by identity, so an
+ * apiConfig stored in the database can never produce them.
+ */
+const UNGATED_NODE_OVERRIDES: INodeOverrides = Object.freeze({})
+const UNGATED_VARIABLE_OVERRIDES = Object.freeze([]) as unknown as IVariableOverride[]
+
+export interface IAPIOverrideConfig {
+    nodeOverrides: INodeOverrides
+    variableOverrides: IVariableOverride[]
+    apiOverrideStatus: boolean
+}
+
+/**
+ * @param apiConfigText chat_flow.apiConfig as stored (a JSON string). Throws on invalid JSON.
+ */
+export const resolveAPIOverrideConfig = (apiConfigText?: string | null): IAPIOverrideConfig => {
+    const overrideConfig = (apiConfigText ? JSON.parse(apiConfigText) : {})?.overrideConfig
+    const apiOverrideStatus = overrideConfig?.status ? overrideConfig.status : false
+
+    if (!apiOverrideStatus && isOverrideSecurityDisabled()) {
+        return { nodeOverrides: UNGATED_NODE_OVERRIDES, variableOverrides: UNGATED_VARIABLE_OVERRIDES, apiOverrideStatus: true }
+    }
+
+    return {
+        nodeOverrides: overrideConfig?.nodes ? overrideConfig.nodes : {},
+        variableOverrides: overrideConfig?.variables ? overrideConfig.variables : [],
+        apiOverrideStatus
+    }
+}
+
+/**
+ * @param nodeLabel the allow-list is keyed by the node label (data.label), not by the node id
+ */
+export const isNodeParameterOverridable = (nodeOverrides: INodeOverrides, nodeLabel: string, paramName: string): boolean => {
+    if (nodeOverrides === UNGATED_NODE_OVERRIDES) return true
+    const parameter = nodeOverrides[nodeLabel]?.find((param) => param.name === paramName)
+    return parameter?.enabled ?? false
+}
+
+export const isVariableOverridable = (variableOverrides: ICommonObject[], variableName: string): boolean => {
+    if (variableOverrides === UNGATED_VARIABLE_OVERRIDES) return true
+    return variableOverrides.find((variable) => variable.name === variableName)?.enabled ?? false
+}
+
+/**
+ * The vars of an overrideConfig the chatflow accepts. Anything that is not a plain object yields no vars.
+ */
+export const filterOverridableVars = (vars: unknown, variableOverrides: ICommonObject[]): ICommonObject => {
+    if (!vars || typeof vars !== 'object' || Array.isArray(vars)) return {}
+    return Object.fromEntries(Object.entries(vars).filter(([variableName]) => isVariableOverridable(variableOverrides, variableName)))
+}

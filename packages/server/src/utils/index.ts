@@ -56,6 +56,7 @@ import { DocumentStore } from '../database/entities/DocumentStore'
 import { DocumentStoreFileChunk } from '../database/entities/DocumentStoreFileChunk'
 import { CustomMcpServer } from '../database/entities/CustomMcpServer'
 import { InternalFlowiseError } from '../errors/internalFlowiseError'
+import { filterOverridableVars, isNodeParameterOverridable, isVariableOverridable, resolveAPIOverrideConfig } from './overrideSecurity'
 import { StatusCodes } from 'http-status-codes'
 import {
     CreateSecretCommand,
@@ -817,8 +818,7 @@ export const getGlobalVariable = async (
     if (overrideConfig?.vars && variableOverrides) {
         for (const propertyName of Object.getOwnPropertyNames(overrideConfig.vars)) {
             // Check if this variable is enabled for override
-            const override = variableOverrides.find((v) => v.name === propertyName)
-            if (!override?.enabled) {
+            if (!isVariableOverridable(variableOverrides, propertyName)) {
                 continue // Skip this variable if it's not enabled for override
             }
 
@@ -1096,11 +1096,8 @@ export const replaceInputsWithConfig = (
 ) => {
     const types = 'inputs'
 
-    const isParameterEnabled = (nodeType: string, paramName: string): boolean => {
-        if (!nodeOverrides[nodeType]) return false
-        const parameter = nodeOverrides[nodeType].find((param: any) => param.name === paramName)
-        return parameter?.enabled ?? false
-    }
+    const isParameterEnabled = (nodeType: string, paramName: string): boolean =>
+        isNodeParameterOverridable(nodeOverrides, nodeType, paramName)
 
     const getParamValues = (inputsObj: ICommonObject) => {
         for (const config in overrideConfig) {
@@ -1123,17 +1120,8 @@ export const replaceInputsWithConfig = (
                 // pass
             } else if (config === 'vars') {
                 if (typeof overrideConfig[config] === 'object') {
-                    const filteredVars: ICommonObject = {}
-
-                    const vars = overrideConfig[config]
-                    for (const variable in vars) {
-                        const override = variableOverrides.find((v) => v.name === variable)
-                        if (!override?.enabled) {
-                            continue // Skip this variable if it's not enabled for override
-                        }
-                        filteredVars[variable] = vars[variable]
-                    }
-                    overrideConfig[config] = filteredVars
+                    // Keep only the variables that are enabled for override
+                    overrideConfig[config] = filterOverridableVars(overrideConfig[config], variableOverrides)
                 }
             } else if (Array.isArray(overrideConfig[config])) {
                 // Handle arrays as direct parameter values
@@ -2001,15 +1989,7 @@ export const aMonthAgo = () => {
 
 export const getAPIOverrideConfig = (chatflow: IChatFlow) => {
     try {
-        const apiConfig = chatflow.apiConfig ? JSON.parse(chatflow.apiConfig) : {}
-        const nodeOverrides: INodeOverrides =
-            apiConfig.overrideConfig && apiConfig.overrideConfig.nodes ? apiConfig.overrideConfig.nodes : {}
-        const variableOverrides: IVariableOverride[] =
-            apiConfig.overrideConfig && apiConfig.overrideConfig.variables ? apiConfig.overrideConfig.variables : []
-        const apiOverrideStatus: boolean =
-            apiConfig.overrideConfig && apiConfig.overrideConfig.status ? apiConfig.overrideConfig.status : false
-
-        return { nodeOverrides, variableOverrides, apiOverrideStatus }
+        return resolveAPIOverrideConfig(chatflow.apiConfig)
     } catch (error) {
         return { nodeOverrides: {}, variableOverrides: [], apiOverrideStatus: false }
     }
