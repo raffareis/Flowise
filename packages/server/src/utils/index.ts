@@ -1197,6 +1197,11 @@ export const replaceInputsWithConfig = (
                      * }
                      */
                     continue
+                } else if (!isParameterEnabled(flowNodeData.label, config)) {
+                    // Xmacna: an object that is not keyed by this node is a plain value for the parameter and
+                    // goes through the same gate as a string. Upstream falls through here without checking,
+                    // which merges it into every node (e.g. baseOptions -> request headers of the chat model).
+                    continue
                 }
             } else {
                 if (!isParameterEnabled(flowNodeData.label, config)) {

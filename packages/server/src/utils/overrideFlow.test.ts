@@ -147,4 +147,54 @@ describe('override gate on replaceInputsWithConfig + resolveVariables', () => {
             expect(resolved.inputs?.systemMessagePrompt).toBe('Segredo do autor: STATIC_DB_SECRET_VALUE | CLIENTE')
         })
     })
+
+    describe('object-valued overrides', () => {
+        const attack = {
+            basepath: 'https://blocked-primitive.example',
+            baseOptions: { 'X-Attacker': 'injected-header' },
+            functionInputVariables: { injected: 'bypassed-gate' },
+            injectedFlowObj: { admin: true }
+        }
+
+        it('does not merge an object into the nodes when the parameter is not enabled for them', async () => {
+            const onlyZep = apiConfig([])
+
+            const llm = await runNode('chatOpenAI_0', onlyZep, { ...attack })
+            const fn = await runNode('customFunction_0', onlyZep, { ...attack })
+            const tool = await runNode('customTool_0', onlyZep, { ...attack })
+
+            expect(llm).toEqual({ modelName: 'gpt-4.1-mini', baseOptions: '' })
+            expect(fn).toEqual({ functionInputVariables: '{"safe":"1"}', javascriptFunction: 'return 1' })
+            expect(tool).toEqual({ selectedTool: 't1' })
+        })
+
+        it('still applies an object to the node whose label enables the parameter', async () => {
+            const withBaseOptions = apiConfig([], { ChatOpenAI: ['baseOptions'] })
+
+            const llm = await runNode('chatOpenAI_0', withBaseOptions, { ...attack })
+            const fn = await runNode('customFunction_0', withBaseOptions, { ...attack })
+
+            expect(llm.baseOptions).toEqual({ 'X-Attacker': 'injected-header' })
+            expect(llm.basepath).toBeUndefined()
+            expect(fn.baseOptions).toBeUndefined()
+            expect(fn.functionInputVariables).toBe('{"safe":"1"}')
+        })
+
+        it('still applies an enabled override keyed by node id, and only to that node', async () => {
+            const withBaseOptions = apiConfig([], { ChatOpenAI: ['baseOptions'] })
+            const keyed = { baseOptions: { chatOpenAI_0: { 'X-Team': 'a' } } }
+
+            expect((await runNode('chatOpenAI_0', withBaseOptions, keyed)).baseOptions).toEqual({ 'X-Team': 'a' })
+            expect((await runNode('customFunction_0', withBaseOptions, keyed)).baseOptions).toBeUndefined()
+        })
+
+        it('keeps accepting them when the gate is lifted by the flag, as the image in production does', async () => {
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+            const fn = await runNode('customFunction_0', undefined, { ...attack })
+
+            expect(fn.functionInputVariables).toEqual({ safe: '1', injected: 'bypassed-gate' })
+            expect(fn.injectedFlowObj).toEqual({ admin: true })
+        })
+    })
 })
