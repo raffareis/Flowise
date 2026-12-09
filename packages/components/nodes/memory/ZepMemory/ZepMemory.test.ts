@@ -138,8 +138,8 @@ describe('ZepMemory role mapping (Xmacna multiplayer)', () => {
             const messages = await memory.getChatMessages('sessao-teste')
 
             expect(messages.slice(1, 3)).toEqual([
-                expect.objectContaining({ type: 'userMessage', message: 'oi' }),
-                expect.objectContaining({ type: 'apiMessage', message: 'olá' })
+                { type: 'userMessage', message: 'oi', name: PHONE },
+                { type: 'apiMessage', message: 'olá', name: BOT }
             ])
         })
     })
