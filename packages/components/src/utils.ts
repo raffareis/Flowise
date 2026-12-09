@@ -22,6 +22,7 @@ import { z } from 'zod/v3'
 import { customGet } from '../nodes/sequentialagents/commonUtils'
 import { checkDenyList, secureAxiosRequest, secureFetch } from './httpSecurity'
 import { ICommonObject, IDatabaseEntity, IFileUpload, IMessage, INodeData, IVariable, MessageContentImageUrl } from './Interface'
+import { toChatMessageName } from './messageName'
 import { getFileFromStorage } from './storageUtils'
 
 export const numberOrExpressionRegex = '^(\\d+\\.?\\d*|{{.*}})$' //return true if string consists only numbers OR expression {{}}
@@ -748,7 +749,7 @@ export const mapChatMessageToBaseMessage = async (chatmessages: any[] = [], orgI
 
     for (const message of chatmessages) {
         if (message.role === 'apiMessage' || message.type === 'apiMessage') {
-            chatHistory.push(new AIMessage({ content: message.content || '', name: message.name }))
+            chatHistory.push(new AIMessage({ content: message.content || '', name: toChatMessageName(message.name) }))
         } else if (message.role === 'userMessage' || message.type === 'userMessage') {
             // check for image/files uploads
             if (message.fileUploads) {
@@ -811,7 +812,7 @@ export const mapChatMessageToBaseMessage = async (chatmessages: any[] = [], orgI
                     )
                 } catch (e) {
                     // failed to parse fileUploads, continue with text only
-                    chatHistory.push(new HumanMessage({ content: message.content || '', name: message.name }))
+                    chatHistory.push(new HumanMessage({ content: message.content || '', name: toChatMessageName(message.name) }))
                 }
             } else {
                 chatHistory.push(new HumanMessage(message.content || ''))

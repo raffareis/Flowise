@@ -9,6 +9,7 @@ import {
     getCredentialParam,
     mapChatMessageToBaseMessage
 } from '../../../src/utils'
+import { toChatMessageName } from '../../../src/messageName'
 
 class ZepMemory_Memory implements INode {
     label: string
@@ -148,7 +149,8 @@ interface ZepMemoryExtendedInput {
  * (the customer's phone number, the bot identifier). The base class turns every role that is
  * neither humanPrefix nor aiPrefix into a generic ChatMessage, which chat-completion providers
  * reject (OpenAI 400: invalid role). Here the role becomes the message `name` instead:
- * role === aiPrefix is the assistant, any other role is a human participant.
+ * role === aiPrefix is the assistant, any other role is a human participant. The name is reduced to what
+ * the chat APIs accept (toChatMessageName); the comparison with the prefix uses the role as stored.
  * System messages (the Zep summary) are left untouched.
  */
 const mapZepRolesToNamedMessages = (messages: BaseMessage[], humanPrefix: string, aiPrefix: string): BaseMessage[] =>
@@ -159,7 +161,8 @@ const mapZepRolesToNamedMessages = (messages: BaseMessage[], humanPrefix: string
         // the base class drops the role of the messages it recognises, so recover it from the prefix
         const role = type === 'human' ? humanPrefix : type === 'ai' ? aiPrefix : (message as ChatMessage).role
         const { content } = message
-        return role === aiPrefix ? new AIMessage({ content, name: role }) : new HumanMessage({ content, name: role })
+        const name = toChatMessageName(role)
+        return role === aiPrefix ? new AIMessage({ content, name }) : new HumanMessage({ content, name })
     })
 
 class ZepMemoryExtended extends ZepMemory implements MemoryMethods {

@@ -14,6 +14,7 @@ import {
     removeInvalidImageMarkdown,
     transformBracesWithColon
 } from '../../../src/utils'
+import { toChatMessageName } from '../../../src/messageName'
 import { FlowiseMemory, ICommonObject, INode, INodeData, INodeParams, IServerSideEventStreamer, IUsedTool } from '../../../src/Interface'
 import { ConsoleCallbackHandler, CustomChainHandler, CustomStreamingHandler, additionalCallbacks } from '../../../src/handler'
 import { AgentExecutor, ToolCallingAgentOutputParser } from '../../../src/agents'
@@ -352,7 +353,7 @@ const prepareAgent = async (
                 return messages ?? []
             },
             [HUMAN_MESSAGE_KEY]: (i: { input: string; steps: ToolsAgentStep[] }) => [
-                new HumanMessage({ content: i.input, name: memory.humanPrefix })
+                new HumanMessage({ content: i.input, name: toChatMessageName(memory.humanPrefix) })
             ],
             ...promptVariables
         },

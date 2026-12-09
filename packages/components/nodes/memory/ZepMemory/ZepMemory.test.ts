@@ -90,6 +90,46 @@ describe('ZepMemory role mapping (Xmacna multiplayer)', () => {
         })
     })
 
+    describe('roles outside the alphabet the chat APIs accept in name', () => {
+        const toPayload = (roles: string[], humanPrefix = 'human') => {
+            const zepMemory = { messages: roles.map((role, i) => ({ role, content: `m${i}` })) }
+            const mapped = mapZepRolesToNamedMessages(zepMemoryToMessages(zepMemory, humanPrefix, BOT), humanPrefix, BOT)
+            return convertMessagesToCompletionsMessageParams({ messages: mapped }) as any[]
+        }
+
+        it('sends a name the API accepts for phone, JID and display-name roles', () => {
+            const payload = toPayload(['+5511999990000', '5511999990000@s.whatsapp.net', 'João Silva'])
+
+            expect(payload.map((m) => ({ role: m.role, name: m.name }))).toEqual([
+                { role: 'user', name: '5511999990000' },
+                { role: 'user', name: '5511999990000' },
+                { role: 'user', name: 'JoaoSilva' }
+            ])
+        })
+
+        it('omits the name when nothing usable is left, instead of sending an empty one', () => {
+            const payload = toPayload(['', '@s.whatsapp.net'])
+
+            expect(payload.map((m) => m.role)).toEqual(['user', 'user'])
+            expect(payload.every((m) => !('name' in m))).toBe(true)
+        })
+
+        it('still recognises the assistant by the role as stored, and cleans its name too', () => {
+            const mapped = mapZepRolesToNamedMessages([new ChatMessage('oi', 'outro'), new AIMessage('olá')], 'human', 'Bella Atendimento')
+
+            expect(mapped.map(describeMessage)).toEqual([
+                { type: 'human', name: 'outro', content: 'oi' },
+                { type: 'ai', name: 'BellaAtendimento', content: 'olá' }
+            ])
+        })
+
+        it('does the same when the role equals the human prefix', () => {
+            const payload = toPayload(['+55 11 99999-0000'], '+55 11 99999-0000')
+
+            expect(payload).toEqual([{ role: 'user', content: 'm0', name: '551199999-0000' }])
+        })
+    })
+
     describe('ZepMemoryExtended.getChatMessages', () => {
         const initMemory = async (inputs: Record<string, unknown>) =>
             new ZepMemoryNode().init(
