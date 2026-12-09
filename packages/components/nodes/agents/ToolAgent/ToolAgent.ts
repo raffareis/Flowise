@@ -1,6 +1,6 @@
 import { flatten } from 'lodash'
 import { Tool } from '@langchain/core/tools'
-import { BaseMessage } from '@langchain/core/messages'
+import { BaseMessage, HumanMessage } from '@langchain/core/messages'
 import { ChainValues } from '@langchain/core/utils/types'
 import { RunnableSequence } from '@langchain/core/runnables'
 import { BaseChatModel } from '@langchain/core/language_models/chat_models'
@@ -226,11 +226,13 @@ class ToolAgent_Agents implements INode {
             [
                 {
                     text: input,
-                    type: 'userMessage'
+                    type: 'userMessage',
+                    name: memory.humanPrefix
                 },
                 {
                     text: output,
-                    type: 'apiMessage'
+                    type: 'apiMessage',
+                    name: memory.aiPrefix
                 }
             ],
             this.sessionId
@@ -256,6 +258,8 @@ class ToolAgent_Agents implements INode {
     }
 }
 
+const HUMAN_MESSAGE_KEY = 'human_message'
+
 const prepareAgent = async (
     nodeData: INodeData,
     options: ICommonObject,
@@ -273,21 +277,25 @@ const prepareAgent = async (
 
     systemMessage = transformBracesWithColon(systemMessage)
 
+    // Xmacna multiplayer: the current turn enters the prompt as a HumanMessage named after the speaker
+    // (memory.humanPrefix, the customer's phone on WhatsApp bots) instead of the anonymous ['human', '{input}'].
+    // Known limits, same as the image in production (e9f9a82b5): the last message of a connected Chat Prompt
+    // Template (its human template) is replaced by the raw input, and the image-upload branch below never
+    // matches, because the last prompt message is no longer a HumanMessagePromptTemplate.
     let prompt = ChatPromptTemplate.fromMessages([
         ['system', systemMessage],
         new MessagesPlaceholder(memoryKey),
-        ['human', `{${inputKey}}`],
+        new MessagesPlaceholder(HUMAN_MESSAGE_KEY),
         new MessagesPlaceholder('agent_scratchpad')
     ])
 
     let promptVariables = {}
     const chatPromptTemplate = nodeData.inputs?.chatPromptTemplate as ChatPromptTemplate
     if (chatPromptTemplate && chatPromptTemplate.promptMessages.length) {
-        const humanPrompt = chatPromptTemplate.promptMessages[chatPromptTemplate.promptMessages.length - 1]
         const messages = [
             ...chatPromptTemplate.promptMessages.slice(0, -1),
             new MessagesPlaceholder(memoryKey),
-            humanPrompt,
+            new MessagesPlaceholder(HUMAN_MESSAGE_KEY),
             new MessagesPlaceholder('agent_scratchpad')
         ]
         prompt = ChatPromptTemplate.fromMessages(messages)
@@ -343,6 +351,9 @@ const prepareAgent = async (
                 const messages = (await memory.getChatMessages(flowObj?.sessionId, true, prependMessages)) as BaseMessage[]
                 return messages ?? []
             },
+            [HUMAN_MESSAGE_KEY]: (i: { input: string; steps: ToolsAgentStep[] }) => [
+                new HumanMessage({ content: i.input, name: memory.humanPrefix })
+            ],
             ...promptVariables
         },
         prompt,
