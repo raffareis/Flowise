@@ -114,7 +114,9 @@ export const availableDependencies = [
     'weaviate-client'
 ]
 
-const defaultAllowExternalDependencies = ['axios', 'node-fetch']
+// Xmacna: moment stays allowed by default, as in the image in production. Chatflows there call require('moment')
+// without TOOL_FUNCTION_EXTERNAL_DEP; upstream 3.1.x dropped it from this list (#6417).
+const defaultAllowExternalDependencies = ['axios', 'moment', 'node-fetch']
 
 export const defaultAllowBuiltInDep = ['assert', 'buffer', 'crypto', 'events', 'path', 'querystring', 'timers', 'url', 'zlib']
 
