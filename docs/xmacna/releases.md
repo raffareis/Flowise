@@ -4,21 +4,22 @@
 
 `xmacna/port-3.1.4` parte da tag upstream `flowise@3.1.4` e aplica só o delta Xmacna da imagem viva
 (`git diff 07ef4bbec e9f9a82b5 -- packages`), um commit por patch, mais a infraestrutura de release.
-O assunto de cada commit começa pelo tipo e traz o número do patch (`git log --grep 'P6 '`).
+O assunto de cada commit começa pelo tipo e traz o número do patch (`git log --grep 'P6 '`); os consertos da
+revisão independente de 09/12/2026 trazem `R1`–`R9`.
 
-| Patch | Onde                                                       | O que faz                                                                                                                                                               |
-| ----- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1    | `components/nodes/memory/ZepMemory`                        | Role do Zep vira `name`: role igual a `aiPrefix` é `AIMessage`, qualquer outro é `HumanMessage`. Sem isso o telefone do cliente vai como `role` e a OpenAI responde 400 |
-| P2    | `components/src/Interface.ts`, `utils.ts`                  | `name` em `IMessage`, `addChatMessages` e nas conversões de mensagem                                                                                                    |
-| P3    | `components/nodes/agents/ToolAgent`                        | Turno atual entra como `HumanMessage` com `name = humanPrefix`                                                                                                          |
-| P4    | `server/src/utils/buildChatflow.ts`                        | Grava `chat_message.name` com o prefixo em vigor depois do gate de override                                                                                             |
-| P5    | `server/src/database`                                      | Coluna `chat_message.name` e migration `AddNameToChatMessage1796853600000` (postgres, sqlite, mysql, mariadb), que só cria a coluna se faltar e não a remove no revert  |
-| P6    | `server/src/utils/overrideSecurity.ts`                     | `FLOWISE_DISABLE_OVERRIDE_SECURITY` com modo de transição por chatflow (abaixo)                                                                                         |
-| P7    | idem, `replaceInputsWithConfig`                            | Troca `{{chave}}` nos inputs string pelos vars do request: todas as ocorrências, valor literal, só vars aceitos pelo chatflow                                           |
-| P8    | `buildFlow` e flow config do nó final                      | Devolve a `{{$vars.chave}}` os vars do request, que o 3.1.4 deixou de entregar em chatflow (23b997ee5); só `vars`, já filtrado                                          |
-| P9    | `CustomTool`, `IfElseFunction`, `CustomDocumentLoader`     | `$flow` inclui os inputs do nó                                                                                                                                          |
-| P11   | `ui/.../ViewMessagesDialog.jsx`                            | Leva `name` às mensagens do diálogo                                                                                                                                     |
-| P12   | `.github`, `Dockerfile`, `.dockerignore`, `scripts/xmacna` | Pipeline de candidato e promoção sobre Node 24.15.0 e pnpm 10.26.0                                                                                                      |
+| Patch | Onde                                                             | O que faz                                                                                                                                                                |
+| ----- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P1    | `components/nodes/memory/ZepMemory`                              | Role do Zep vira `name`: role igual a `aiPrefix` é `AIMessage`, qualquer outro é `HumanMessage`. Sem isso o telefone do cliente vai como `role` e a OpenAI responde 400  |
+| P2    | `components/src/Interface.ts`, `utils.ts`                        | `name` em `IMessage`, `addChatMessages` e nas conversões de mensagem                                                                                                     |
+| P3    | `components/nodes/agents/ToolAgent`                              | Turno atual entra como `HumanMessage` com `name = humanPrefix`                                                                                                           |
+| P4    | `server/src/utils/buildChatflow.ts`                              | Grava `chat_message.name` com o prefixo em vigor depois do gate de override                                                                                              |
+| P5    | `server/src/database`                                            | Coluna `chat_message.name` e migration `AddNameToChatMessage1796853600000` (postgres, sqlite, mysql, mariadb), que só cria a coluna se faltar e não a remove no revert   |
+| P6    | `server/src/utils/overrideSecurity.ts`                           | `FLOWISE_DISABLE_OVERRIDE_SECURITY` com modo de transição por chatflow (abaixo)                                                                                          |
+| P7    | `resolveVariables` (chatflow e AgentFlow V2)                     | Troca `{{chave}}` nos inputs string pelos vars do request, **depois** de resolver as variáveis do nó: todas as ocorrências, valor literal, só vars aceitos pelo chatflow |
+| P8    | `buildFlow`, flow config do nó final, AgentFlow V2 e agent graph | Devolve a `{{$vars.chave}}` os vars do request, que o 3.1.4 deixou de entregar (23b997ee5); só `vars`, já filtrado                                                       |
+| P9    | `CustomTool`, `IfElseFunction`, `CustomDocumentLoader`           | `$flow` inclui os inputs do nó                                                                                                                                           |
+| P11   | `ui/.../ViewMessagesDialog.jsx`                                  | Leva `name` às mensagens do diálogo                                                                                                                                      |
+| P12   | `.github`, `Dockerfile`, `.dockerignore`, `scripts/xmacna`       | Pipeline de candidato e promoção sobre Node 24.15.0 e pnpm 10.26.0                                                                                                       |
 
 Não portado, de propósito:
 
@@ -28,11 +29,42 @@ Não portado, de propósito:
 -   O espalhamento de todo o overrideConfig em `$flow`, removido pelo upstream (CVE-2026-69258). Só `vars` volta, pelo P8.
 -   As migrations antigas `AddNameToChatHistory1711637331047` (não registrada em postgres/sqlite; coluna errada em mysql).
 
-Diferenças de comportamento em relação à imagem viva, todas intencionais: P7 troca todas as ocorrências, não
-interpreta `$&` no valor, não expande placeholder vindo dentro de outro var e escreve vazio para `null`; P4 grava o
-prefixo efetivo, não o pedido; mensagens vazias do Zep são descartadas pela classe base. Mantido igual: o `k` do nó
-Zep é ignorado (`lastN` não é enviado), o ToolAgent descarta o template humano do Chat Prompt Template e imagens
-enviadas, e `name` não é saneado (a OpenAI exige `^[a-zA-Z0-9_-]+$`).
+Consertos da revisão (cada um com teste que falha antes e passa depois):
+
+| Item | O que muda                                                                                                                                                             |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1   | O valor de um var do request é dado, não template: não é mais resolvido (`{{$vars.x}}`, `{{$flow.x}}`, `{{nó.data.instance}}`) nem no prompt nem no `$vars` do sandbox |
+| R2   | Override cujo valor é objeto e não está chaveado pelo nó passa pelo gate do parâmetro, como uma string                                                                 |
+| R3   | apiConfig com `status` desligado devolve allowlists vazias; agent graph resolve contra o flow config filtrado; `startState` do AgentFlow V2 exige status e gate        |
+| R4   | `name` enviado ao modelo é reduzido a `^[a-zA-Z0-9_-]{1,64}$` (`toChatMessageName`): sem `@domínio`, sem acento, sem outros caracteres; vazio = sem `name`             |
+| R5   | A migration Postgres consulta `hasColumn` antes do `ALTER TABLE`, para não travar `chat_message` quando a coluna já existe                                             |
+| R6a  | `moment` volta aos módulos liberados por padrão no sandbox                                                                                                             |
+| R6b  | `{{$vars.chave}}` recebe os vars do request também no AgentFlow V2                                                                                                     |
+| R7   | `overrideConfig.vars` que não é objeto plano é ignorado                                                                                                                |
+| R9   | `name` em toda mensagem de usuário reconstruída do histórico, com ou sem upload                                                                                        |
+
+Diferenças de comportamento em relação à imagem viva, todas intencionais:
+
+-   P7 troca todas as ocorrências, não interpreta `$&` no valor, não expande placeholder vindo dentro de outro var
+    e escreve vazio para `null`; o texto inserido não é mais reprocessado como template (R1).
+-   P4 grava o prefixo efetivo, não o pedido; o que é gravado (role do Zep, `chat_message.name`) segue cru, só o
+    `name` enviado ao modelo é saneado (R4).
+-   Mensagens vazias do Zep são descartadas pela classe base.
+-   Com a flag `true` e sem apiConfig, `overrideConfig.startState` do AgentFlow V2 passa a ser aceito (R3).
+
+Mantido igual: o `k` do nó Zep é ignorado (`lastN` não é enviado); o ToolAgent descarta o template humano do Chat
+Prompt Template e imagens enviadas; `{{chave}}` dentro de um input que é JSON em texto (`promptValues`,
+`functionInputVariables`) recebe o valor sem escape, então aspas ou quebra de linha no var quebram o JSON.
+
+Mudanças do upstream 3.1.4 em relação à imagem viva que este fork não desfaz:
+
+-   Sandbox: `pg`, `mysql2`, `mongodb`, `ioredis`, `redis`, `typeorm`, `puppeteer`, `playwright` e
+    `@zilliz/milvus2-sdk-node` só carregam com `TOOL_FUNCTION_EXTERNAL_DEP`. Só `moment` foi devolvido ao padrão,
+    porque 11 chatflows de produção o usam; o uso dos outros módulos em produção não foi levantado.
+-   Nós `AirtableAgent` e `CSVAgent` e o input `proxyUrl` do ChatOpenAI foram removidos. Levantamento de
+    09/12/2026: nenhum uso em produção.
+-   Um nó ChatOpenAI novo nasce com label `OpenAI`; os existentes mantêm `ChatOpenAI`. Como o apiConfig é
+    chaveado pelo label, ler o label do flowData ao montar a allowlist.
 
 ## Override por request e modo de transição
 
@@ -49,6 +81,10 @@ que o chatflow libera em `apiConfig.overrideConfig` (nós por **label**, variáv
 A migração é chatflow a chatflow: gravar o apiConfig com a flag ainda `true` já põe aquele chatflow sob a
 allowlist; a flag só vira `false` quando todos tiverem apiConfig. Um apiConfig incompleto corta na hora o que
 faltar (prefixos do Zep e vars), mesmo com a flag `true`.
+
+Armadilha enquanto a flag estiver `true`: desligar o `status` de um chatflow na tela "Override Config" **abre**
+tudo para ele, não fecha. Para bloquear todo override de um chatflow nesse período, gravar `status: true` com
+`nodes: {}` e `variables: []`.
 
 ## Candidato
 
@@ -101,22 +137,26 @@ AWS_PROFILE=xmacna python3 scripts/xmacna/release.py \
 
 ## Prova local de 09/12/2026
 
-Imagem construída com `docker build` a partir do commit do P12, Postgres 16 limpo, flowData da Bella Genérica
-de produção com o ChatOpenAI apontado para um eco local compatível com OpenAI e o Zep para um stub semeado com
-`role=<telefone>`, `role=<identificador do bot>` e `role=human`. Request igual ao do gateway.
+Imagem construída com `docker build` da branch já com os consertos da revisão, Postgres 16 limpo, flowData da
+Bella Genérica de produção com o ChatOpenAI apontado para um eco local compatível com OpenAI (que recusa role e
+`name` inválidos como a OpenAI) e o Zep para um stub semeado com `role=<telefone>`, `role=<identificador do bot>`,
+`role=human` e `role=<telefone>@s.whatsapp.net`. Request igual ao do gateway.
 
-| Caso      | Flag                                        | apiConfig                         | Corpo enviado ao LLM                                                                                                          |
-| --------- | ------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| a         | `true`                                      | não                               | `user`/`name=<telefone>`, `assistant`/`name=<bot>`; `customPrompt` e `extraPrompt` no system prompt; Zep grava telefone e bot |
-| b         | `false`                                     | Bella                             | igual ao caso a                                                                                                               |
-| c         | `false`                                     | não                               | sem os vars (fica o literal `{customPrompt}`), prefixos do nó (`human`, `bellamix_generica`); ainda assim só roles válidos    |
-| transição | `true`                                      | Bella                             | igual ao caso a                                                                                                               |
-| parcial   | `true`                                      | só `humanPrefix` e `customPrompt` | `extraPrompt` e `aiPrefix` do request são ignorados                                                                           |
-| `$vars`   | `true` sem apiConfig; `false` com apiConfig |                                   | `{{$vars.tom}}` resolvido nos dois                                                                                            |
+| Caso      | Flag                                        | apiConfig                         | Corpo enviado ao LLM                                                                                                                                                                                                      |
+| --------- | ------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a         | `true`                                      | não                               | `user`/`name=<telefone>`, `assistant`/`name=<bot>`; `customPrompt` e `extraPrompt` no system prompt; Zep grava telefone e bot                                                                                             |
+| b         | `false`                                     | Bella                             | igual ao caso a                                                                                                                                                                                                           |
+| c         | `false`                                     | não                               | sem os vars (fica o literal `{customPrompt}`), prefixos do nó (`human`, `bellamix_generica`); ainda assim só roles válidos                                                                                                |
+| transição | `true`                                      | Bella                             | igual ao caso a                                                                                                                                                                                                           |
+| parcial   | `true`                                      | só `humanPrefix` e `customPrompt` | `extraPrompt` e `aiPrefix` do request são ignorados                                                                                                                                                                       |
+| `$vars`   | `true` sem apiConfig; `false` com apiConfig |                                   | `{{$vars.tom}}` resolvido nos dois                                                                                                                                                                                        |
+| injeção   | `false` com apiConfig; `true` sem apiConfig |                                   | var com `{{nó.data.instance...}}`, `{{$flow.sessionId}}` e `{{$vars.x}}` chega como texto; a chave do LLM e a sessão não aparecem no corpo; com apiConfig, `baseOptions` e `basepath` do request não chegam ao ChatOpenAI |
 
-No banco limpo rodaram 60 migrations e `chat_message.name` foi preenchido em todos os casos. A imagem oficial
-`flowiseai/flowise:3.1.4`, no mesmo ambiente, devolveu 500 com `400 Invalid value: '<telefone>'` no role.
-Não provado localmente: OpenAI/Azure reais, o gateway real, streaming ao cliente e upgrade sobre uma cópia do banco de produção.
+Em todos os casos o role em formato JID saiu como `user` com `name` só de dígitos. No banco limpo rodaram 60
+migrations e `chat_message.name` foi preenchido. A imagem oficial `flowiseai/flowise:3.1.4`, no mesmo ambiente,
+devolveu 500 com `400 Invalid value: '<telefone>'` no role.
+Não provado localmente: OpenAI/Azure reais, o gateway real, streaming ao cliente, AgentFlow V2 e agent graph em
+execução, e upgrade sobre uma cópia do banco de produção.
 
 ## Estado observado em 09/12/2026
 

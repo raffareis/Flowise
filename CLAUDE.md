@@ -9,7 +9,8 @@ Não fazer merge de `xmacna-prod` nem da main antiga nesta linha, nem reintroduz
 -   Verificação: `pnpm lint`, `pnpm build`, `pnpm test:coverage`,
     `python3 -m unittest discover -s scripts/xmacna -p 'test_*.py' -v`, `docker build .`.
     Fora do CI, `test:coverage` pede `LC_ALL=en_US.UTF-8` (um teste upstream de `@flowiseai/observe` espera
-    "1,234" e falha em pt_BR) e `--concurrency=1` se houver menos de ~30 GB livres (workers do Jest morrem por memória).
+    "1,234" e falha em pt_BR) e `--concurrency=1 -- --maxWorkers=4`: com um worker por núcleo o Jest passa de
+    26 GB e os workers morrem por memória ("Test suite failed to run", sem teste falhando).
 -   Patches Xmacna (P1–P9, P11, P12), o que não foi portado e a prova local: [docs/xmacna/releases.md](docs/xmacna/releases.md).
 -   Override por request: `packages/server/src/utils/overrideSecurity.ts`. `FLOWISE_DISABLE_OVERRIDE_SECURITY=true`
     só libera o overrideConfig de chatflow sem `apiConfig.overrideConfig.status` ativo; com o status ativo vale a
