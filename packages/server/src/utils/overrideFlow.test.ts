@@ -13,7 +13,7 @@ jest.mock(
 jest.mock('./logger', () => ({ __esModule: true, default: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
 import { getGlobalVariable, replaceInputsWithConfig, resolveVariables } from '.'
-import { isNodeParameterOverridable, resolveAPIOverrideConfig } from './overrideSecurity'
+import { getOverridableVars, isNodeParameterOverridable, resolveAPIOverrideConfig } from './overrideSecurity'
 
 const ZEP_LABEL = 'Zep Memory - Open Source'
 const OPENAI_KEY = 'sk-proj-SUPERSECRETKEY'
@@ -243,6 +243,37 @@ describe('override gate on replaceInputsWithConfig + resolveVariables', () => {
             process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
             expect(isStartStateEnabled(undefined)).toBe(true)
             expect(isStartStateEnabled(statusOff)).toBe(true)
+        })
+    })
+
+    describe('{{$vars}} from the request (P8 in chatflows, the same flow config in AgentFlow V2)', () => {
+        const overrideConfig = { sessionId: 's1', vars: { tom: 'formal', segredo: 'x' } }
+        // the flow config both executors resolve {{$vars.name}} against
+        const varsSeenBy = async (apiConfigText: string | undefined) => {
+            const { apiOverrideStatus, variableOverrides } = resolveAPIOverrideConfig(apiConfigText)
+            const overridableVars = getOverridableVars(overrideConfig, apiOverrideStatus, variableOverrides)
+            const flowConfig = {
+                chatflowid: 'flow-1',
+                chatId: 'chat-1',
+                sessionId: 's1',
+                state: {},
+                ...(overridableVars && { vars: overridableVars })
+            }
+            return getGlobalVariable(flowConfig, [], variableOverrides)
+        }
+
+        it('gives the enabled request vars to a gated flow', async () => {
+            expect(await varsSeenBy(apiConfig(['tom']))).toEqual({ tom: 'formal' })
+        })
+
+        it('gives every request var when the gate is lifted by the flag', async () => {
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+            expect(await varsSeenBy(undefined)).toEqual({ tom: 'formal', segredo: 'x' })
+        })
+
+        it('gives none when the flow accepts no override', async () => {
+            expect(await varsSeenBy(undefined)).toEqual({})
         })
     })
 })

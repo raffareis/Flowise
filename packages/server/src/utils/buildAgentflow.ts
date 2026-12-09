@@ -51,7 +51,7 @@ import {
 import { ChatFlow } from '../database/entities/ChatFlow'
 import { Variable } from '../database/entities/Variable'
 import { replaceInputsWithConfig, constructGraphs, getAPIOverrideConfig } from '../utils'
-import { getRequestVars, isNodeParameterOverridable, replaceVarPlaceholders } from './overrideSecurity'
+import { getOverridableVars, getRequestVars, isNodeParameterOverridable, replaceVarPlaceholders } from './overrideSecurity'
 import logger from './logger'
 import { getErrorMessage } from '../errors/utils'
 import { Execution } from '../database/entities/Execution'
@@ -1133,6 +1133,7 @@ const executeNode = async ({
         let updatedState = cloneDeep(agentflowRuntime.state)
         const runtimeChatHistory = agentflowRuntime.chatHistory || []
         const chatHistory = [...pastChatHistory, ...runtimeChatHistory]
+        const overridableVars = getOverridableVars(overrideConfig, apiOverrideStatus, variableOverrides)
         const flowConfig: IFlowConfig = {
             chatflowid: chatflow.id,
             chatflowId: chatflow.id,
@@ -1141,7 +1142,9 @@ const executeNode = async ({
             apiMessageId,
             chatHistory,
             runtimeChatHistoryLength: Math.max(0, runtimeChatHistory.length - 1),
-            state: updatedState
+            state: updatedState,
+            // Xmacna: request vars the agentflow accepts, for {{$vars.name}} (same as P8 in chatflows)
+            ...(overridableVars && { vars: overridableVars })
         }
         if (
             iterationContext &&
