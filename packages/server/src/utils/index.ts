@@ -27,7 +27,7 @@ import {
     IVariableOverride,
     IncomingInput
 } from '../Interface'
-import { cloneDeep, get, isEqual } from 'lodash'
+import { cloneDeep, get, isEqual, isPlainObject } from 'lodash'
 import {
     convertChatHistoryToText,
     getInputVariables,
@@ -1140,10 +1140,12 @@ export const replaceInputsWithConfig = (
             if (config === 'analytics') {
                 // pass
             } else if (config === 'vars') {
-                if (typeof overrideConfig[config] === 'object') {
-                    // Keep only the variables that are enabled for override
-                    overrideConfig[config] = filterOverridableVars(overrideConfig[config], variableOverrides)
-                }
+                // Xmacna: vars that are not a plain object (a string, an array, null) are not vars. Upstream copied
+                // them into the node inputs as they came, where they later turn into bogus $vars entries.
+                if (!isPlainObject(overrideConfig[config])) continue
+
+                // Keep only the variables that are enabled for override
+                overrideConfig[config] = filterOverridableVars(overrideConfig[config], variableOverrides)
             } else if (Array.isArray(overrideConfig[config])) {
                 // Handle arrays as direct parameter values
                 if (isParameterEnabled(flowNodeData.label, config)) {

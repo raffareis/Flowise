@@ -276,4 +276,24 @@ describe('override gate on replaceInputsWithConfig + resolveVariables', () => {
             expect(await varsSeenBy(undefined)).toEqual({})
         })
     })
+
+    describe('overrideConfig.vars that is not a plain object', () => {
+        it.each([
+            ['a string', 'abc'],
+            ['an array', ['extraPrompt']],
+            ['a number', 7]
+        ])('is ignored when it is %s', async (_, vars) => {
+            const inputs = await runNode('customFunction_0', apiConfig(['extraPrompt']), { vars })
+
+            expect(inputs).toEqual({ functionInputVariables: '{"safe":"1"}', javascriptFunction: 'return 1' })
+        })
+
+        it('is ignored with the gate lifted by the flag as well', async () => {
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+            const inputs = await runNode('chatPromptTemplate_0', undefined, { vars: 'abc' })
+
+            expect(inputs).toEqual({ systemMessagePrompt: 'Prompt base. Tabela: {{customPrompt}} Extra: {{extraPrompt}}' })
+        })
+    })
 })
