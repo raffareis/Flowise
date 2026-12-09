@@ -12,8 +12,8 @@ jest.mock(
 )
 jest.mock('./logger', () => ({ __esModule: true, default: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
-import { replaceInputsWithConfig, resolveVariables } from '.'
-import { resolveAPIOverrideConfig } from './overrideSecurity'
+import { getGlobalVariable, replaceInputsWithConfig, resolveVariables } from '.'
+import { isNodeParameterOverridable, resolveAPIOverrideConfig } from './overrideSecurity'
 
 const ZEP_LABEL = 'Zep Memory - Open Source'
 const OPENAI_KEY = 'sk-proj-SUPERSECRETKEY'
@@ -195,6 +195,54 @@ describe('override gate on replaceInputsWithConfig + resolveVariables', () => {
 
             expect(fn.functionInputVariables).toEqual({ safe: '1', injected: 'bypassed-gate' })
             expect(fn.injectedFlowObj).toEqual({ admin: true })
+        })
+    })
+
+    describe('apiConfig with the override status off', () => {
+        const statusOff = JSON.stringify({
+            overrideConfig: {
+                status: false,
+                nodes: { Start: [{ name: 'startState', enabled: true }] },
+                variables: [{ name: 'secretVar', type: 'static', enabled: true }]
+            }
+        })
+        // the check buildAgentflow makes before taking overrideConfig.startState
+        const isStartStateEnabled = (apiConfigText?: string) => {
+            const { apiOverrideStatus, nodeOverrides } = resolveAPIOverrideConfig(apiConfigText)
+            return apiOverrideStatus && isNodeParameterOverridable(nodeOverrides, 'Start', 'startState')
+        }
+
+        it('does not let a request var override {{$vars}} through a caller that only passes the allow-list', async () => {
+            const { variableOverrides } = resolveAPIOverrideConfig(statusOff)
+
+            const vars = await getGlobalVariable({ vars: { secretVar: 'OVERRIDDEN_DESPITE_STATUS_FALSE' } }, [], variableOverrides)
+
+            expect(vars).toEqual({})
+        })
+
+        it('does not resolve {{$vars}} from the request in a node of that chatflow', async () => {
+            const { variableOverrides } = resolveAPIOverrideConfig(statusOff)
+            const nodes = buildNodes()
+            const prompt = nodes[1].data
+            prompt.inputs.systemMessagePrompt = 'Valor: {{$vars.secretVar}}'
+            // buildAgentGraph used to pass the raw overrideConfig as the flow config
+            const rawOverrideConfig = { vars: { secretVar: 'OVERRIDDEN_DESPITE_STATUS_FALSE' } }
+
+            const resolved = await resolveVariables(prompt, nodes, 'q', [], rawOverrideConfig, '', [], variableOverrides)
+
+            expect(resolved.inputs?.systemMessagePrompt).toBe('Valor: {{$vars.secretVar}}')
+        })
+
+        it('does not accept overrideConfig.startState in AgentFlow V2', () => {
+            expect(isStartStateEnabled(statusOff)).toBe(false)
+        })
+
+        it('accepts startState when enabled with the status on, or when the gate is lifted by the flag', () => {
+            expect(isStartStateEnabled(statusOff.replace('"status":false', '"status":true'))).toBe(true)
+
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+            expect(isStartStateEnabled(undefined)).toBe(true)
+            expect(isStartStateEnabled(statusOff)).toBe(true)
         })
     })
 })

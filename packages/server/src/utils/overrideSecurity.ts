@@ -39,9 +39,13 @@ export const resolveAPIOverrideConfig = (apiConfigText?: string | null): IAPIOve
         return { nodeOverrides: UNGATED_NODE_OVERRIDES, variableOverrides: UNGATED_VARIABLE_OVERRIDES, apiOverrideStatus: true }
     }
 
+    // With the override status off nothing is overridable. The allow-lists saved in the apiConfig are not
+    // handed out, so a caller that forgets to check the status still gets a closed gate.
+    if (!apiOverrideStatus) return { nodeOverrides: {}, variableOverrides: [], apiOverrideStatus: false }
+
     return {
-        nodeOverrides: overrideConfig?.nodes ? overrideConfig.nodes : {},
-        variableOverrides: overrideConfig?.variables ? overrideConfig.variables : [],
+        nodeOverrides: overrideConfig.nodes ? overrideConfig.nodes : {},
+        variableOverrides: overrideConfig.variables ? overrideConfig.variables : [],
         apiOverrideStatus
     }
 }

@@ -51,7 +51,7 @@ import {
 import { ChatFlow } from '../database/entities/ChatFlow'
 import { Variable } from '../database/entities/Variable'
 import { replaceInputsWithConfig, constructGraphs, getAPIOverrideConfig } from '../utils'
-import { getRequestVars, replaceVarPlaceholders } from './overrideSecurity'
+import { getRequestVars, isNodeParameterOverridable, replaceVarPlaceholders } from './overrideSecurity'
 import logger from './logger'
 import { getErrorMessage } from '../errors/utils'
 import { Execution } from '../database/entities/Execution'
@@ -1701,8 +1701,8 @@ export const executeAgentFlow = async ({
         // Check if startState has been overridden from overrideConfig.startState and is enabled
         const startAgentflowNode = nodes.find((node) => node.data.name === 'startAgentflow')
         const isStartStateEnabled =
-            nodeOverrides && startAgentflowNode
-                ? nodeOverrides[startAgentflowNode.data.label]?.find((param: any) => param.name === 'startState')?.enabled ?? false
+            apiOverrideStatus && startAgentflowNode
+                ? isNodeParameterOverridable(nodeOverrides, startAgentflowNode.data.label, 'startState')
                 : false
 
         if (isStartStateEnabled && overrideConfig?.startState) {

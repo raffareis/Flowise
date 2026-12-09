@@ -111,8 +111,15 @@ describe('override gate (FLOWISE_DISABLE_OVERRIDE_SECURITY and its transition mo
             expect(Object.keys(filterOverridableVars(requestVars, variableOverrides))).toEqual(['customPrompt', 'extraPrompt'])
         })
 
-        it('reports the override status off when the apiConfig says so', () => {
-            expect(resolveAPIOverrideConfig(bellaApiConfig(false)).apiOverrideStatus).toBe(false)
+        it('hands out a closed gate when the apiConfig has the override status off, whatever it still lists as enabled', () => {
+            const { nodeOverrides, variableOverrides, apiOverrideStatus } = resolveAPIOverrideConfig(bellaApiConfig(false))
+
+            expect(apiOverrideStatus).toBe(false)
+            expect(nodeOverrides).toEqual({})
+            expect(variableOverrides).toEqual([])
+            expect(isNodeParameterOverridable(nodeOverrides, ZEP_LABEL, 'humanPrefix')).toBe(false)
+            expect(isVariableOverridable(variableOverrides, 'customPrompt')).toBe(false)
+            expect(filterOverridableVars(requestVars, variableOverrides)).toEqual({})
         })
     })
 

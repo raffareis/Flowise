@@ -142,6 +142,7 @@ export const buildAgentGraph = async ({
                     prependHistoryMessages: incomingInput.history,
                     chatHistory,
                     overrideConfig: incomingInput?.overrideConfig,
+                    flowConfig,
                     threadId: sessionId || chatId,
                     summarization: seqAgentNodes.some((node) => node.data.inputs?.summarization),
                     uploadedFilesContent
@@ -160,6 +161,7 @@ export const buildAgentGraph = async ({
                     prependHistoryMessages: incomingInput.history,
                     chatHistory,
                     overrideConfig: incomingInput?.overrideConfig,
+                    flowConfig,
                     threadId: sessionId || chatId,
                     action: incomingInput.action,
                     uploadedFilesContent
@@ -421,6 +423,7 @@ type MultiAgentsGraphParams = {
     prependHistoryMessages?: IMessage[]
     chatHistory?: IMessage[]
     overrideConfig?: ICommonObject
+    flowConfig: IFlowConfig
     threadId?: string
     summarization?: boolean
     uploadedFilesContent?: string
@@ -438,6 +441,7 @@ const compileMultiAgentsGraph = async (params: MultiAgentsGraphParams) => {
         prependHistoryMessages = [],
         chatHistory = [],
         overrideConfig = {},
+        flowConfig,
         threadId,
         summarization = false,
         uploadedFilesContent
@@ -484,7 +488,7 @@ const compileMultiAgentsGraph = async (params: MultiAgentsGraphParams) => {
             reactFlowNodes,
             question,
             chatHistory,
-            overrideConfig,
+            flowConfig,
             uploadedFilesContent,
             availableVariables,
             variableOverrides
@@ -525,7 +529,7 @@ const compileMultiAgentsGraph = async (params: MultiAgentsGraphParams) => {
             reactFlowNodes,
             question,
             chatHistory,
-            overrideConfig,
+            flowConfig,
             uploadedFilesContent,
             availableVariables,
             variableOverrides
@@ -628,6 +632,7 @@ type SeqAgentsGraphParams = {
     prependHistoryMessages?: IMessage[]
     chatHistory?: IMessage[]
     overrideConfig?: ICommonObject
+    flowConfig: IFlowConfig
     threadId?: string
     action?: IAction
     uploadedFilesContent?: string
@@ -645,6 +650,7 @@ const compileSeqAgentsGraph = async (params: SeqAgentsGraphParams) => {
         prependHistoryMessages = [],
         chatHistory = [],
         overrideConfig = {},
+        flowConfig,
         threadId,
         action,
         uploadedFilesContent
@@ -710,7 +716,7 @@ const compileSeqAgentsGraph = async (params: SeqAgentsGraphParams) => {
             reactFlowNodes,
             question,
             chatHistory,
-            overrideConfig,
+            flowConfig,
             uploadedFilesContent,
             availableVariables,
             variableOverrides
