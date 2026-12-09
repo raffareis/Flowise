@@ -1,0 +1,150 @@
+/**
+ * Xmacna override gate, end to end on the real replaceInputsWithConfig + resolveVariables pair, in the order
+ * the server calls them. overrideSecurity.test.ts covers the decision helpers in isolation.
+ */
+jest.mock(
+    'flowise-components',
+    () => ({
+        handleEscapeCharacters: (value: unknown) => value,
+        convertChatHistoryToText: () => ''
+    }),
+    { virtual: true }
+)
+jest.mock('./logger', () => ({ __esModule: true, default: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
+
+import { replaceInputsWithConfig, resolveVariables } from '.'
+import { resolveAPIOverrideConfig } from './overrideSecurity'
+
+const ZEP_LABEL = 'Zep Memory - Open Source'
+const OPENAI_KEY = 'sk-proj-SUPERSECRETKEY'
+
+const apiConfig = (variables: string[], nodes: Record<string, string[]> = { [ZEP_LABEL]: ['aiPrefix', 'humanPrefix'] }) =>
+    JSON.stringify({
+        overrideConfig: {
+            status: true,
+            nodes: Object.fromEntries(
+                Object.entries(nodes).map(([label, params]) => [label, params.map((name) => ({ name, enabled: true }))])
+            ),
+            variables: variables.map((name) => ({ name, type: 'static', enabled: true }))
+        }
+    })
+
+const node = (
+    id: string,
+    name: string,
+    label: string,
+    inputs: Record<string, unknown>,
+    acceptVariable: string[] = [],
+    instance?: unknown
+): any => ({
+    id,
+    data: {
+        id,
+        name,
+        label,
+        inputs,
+        inputParams: Object.keys(inputs).map((n) => ({ name: n, acceptVariable: acceptVariable.includes(n) })),
+        instance
+    }
+})
+
+const buildNodes = () => [
+    node('chatOpenAI_0', 'chatOpenAI', 'ChatOpenAI', { modelName: 'gpt-4.1-mini', baseOptions: '' }, [], {
+        clientConfig: { apiKey: OPENAI_KEY }
+    }),
+    node(
+        'chatPromptTemplate_0',
+        'chatPromptTemplate',
+        'Chat Prompt Template',
+        { systemMessagePrompt: 'Prompt base. Tabela: {{customPrompt}} Extra: {{extraPrompt}}' },
+        ['systemMessagePrompt']
+    ),
+    node('customFunction_0', 'customFunction', 'Custom JS Function', {
+        functionInputVariables: '{"safe":"1"}',
+        javascriptFunction: 'return 1'
+    }),
+    node('customTool_0', 'customTool', 'Custom Tool', { selectedTool: 't1' })
+]
+
+const workspaceVariables = (): any[] => [
+    { name: 'DB_SECRET', type: 'static', value: 'STATIC_DB_SECRET_VALUE' },
+    { name: 'FAKE_RUNTIME_SECRET', type: 'runtime', value: '' }
+]
+
+/** What the server does for each node of a chatflow: apply the request overrides, then resolve the variables. */
+const runNode = async (nodeId: string, apiConfigText: string | undefined, overrideConfig: Record<string, any>) => {
+    const { nodeOverrides, variableOverrides, apiOverrideStatus } = resolveAPIOverrideConfig(apiConfigText)
+    const nodes = buildNodes()
+    let nodeData = nodes.find((n) => n.id === nodeId).data
+    if (apiOverrideStatus) nodeData = replaceInputsWithConfig(nodeData, overrideConfig, nodeOverrides, variableOverrides)
+    const flowConfig = { chatflowid: 'flow-1', chatId: 'chat-1', sessionId: 'sess-123' }
+    const resolved = await resolveVariables(nodeData, nodes, 'pergunta', [], flowConfig, '', workspaceVariables(), variableOverrides)
+    return resolved.inputs as Record<string, any>
+}
+
+describe('override gate on replaceInputsWithConfig + resolveVariables', () => {
+    const originalEnv = { ...process.env }
+
+    beforeEach(() => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'false'
+        process.env.FAKE_RUNTIME_SECRET = 'TOP_SECRET_ENV_VALUE'
+    })
+
+    afterEach(() => {
+        process.env = { ...originalEnv }
+    })
+
+    describe('{{name}} placeholders (P7)', () => {
+        it('writes the accepted request vars into the prompt', async () => {
+            const inputs = await runNode('chatPromptTemplate_0', apiConfig(['customPrompt', 'extraPrompt']), {
+                vars: { customPrompt: 'CURSOS', extraPrompt: 'CLIENTE' }
+            })
+
+            expect(inputs.systemMessagePrompt).toBe('Prompt base. Tabela: CURSOS Extra: CLIENTE')
+        })
+
+        it.each([
+            ['a workspace variable', '{{$vars.DB_SECRET}}', 'STATIC_DB_SECRET_VALUE'],
+            ['a runtime (env) variable', '{{$vars.FAKE_RUNTIME_SECRET}}', 'TOP_SECRET_ENV_VALUE'],
+            ['the flow config', '{{$flow.sessionId}}', 'sess-123'],
+            ['a node instance', '{{chatOpenAI_0.data.instance.clientConfig.apiKey}}', OPENAI_KEY],
+            ['a whole node instance', '{{chatOpenAI_0.data.instance.clientConfig}}', OPENAI_KEY]
+        ])('inserts a var value literally when it references %s', async (_, reference, secret) => {
+            const extraPrompt = `VALOR=${reference}`
+
+            const inputs = await runNode('chatPromptTemplate_0', apiConfig(['extraPrompt']), { vars: { extraPrompt } })
+
+            expect(inputs.systemMessagePrompt).toBe(`Prompt base. Tabela: {{customPrompt}} Extra: ${extraPrompt}`)
+            expect(JSON.stringify(inputs)).not.toContain(secret)
+        })
+
+        it('keeps the request vars handed to the node ($vars in the sandbox) literal as well', async () => {
+            const extraPrompt = 'A={{$vars.DB_SECRET}} B={{chatOpenAI_0.data.instance.clientConfig.apiKey}}'
+
+            const inputs = await runNode('customFunction_0', apiConfig(['extraPrompt']), { vars: { extraPrompt } })
+
+            expect(inputs.vars).toEqual({ extraPrompt })
+        })
+
+        it('does the same with the gate lifted by the flag', async () => {
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+            const extraPrompt = 'K={{chatOpenAI_0.data.instance.clientConfig.apiKey}}'
+
+            const inputs = await runNode('chatPromptTemplate_0', undefined, { vars: { extraPrompt, customPrompt: 'CURSOS' } })
+
+            expect(inputs.systemMessagePrompt).toBe(`Prompt base. Tabela: CURSOS Extra: ${extraPrompt}`)
+        })
+
+        it('still resolves the variables the chatflow author wrote in the prompt', async () => {
+            const nodes = buildNodes()
+            const prompt = nodes[1].data
+            prompt.inputs.systemMessagePrompt = 'Segredo do autor: {{$vars.DB_SECRET}} | {{extraPrompt}}'
+            const { nodeOverrides, variableOverrides } = resolveAPIOverrideConfig(apiConfig(['extraPrompt']))
+
+            const overridden = replaceInputsWithConfig(prompt, { vars: { extraPrompt: 'CLIENTE' } }, nodeOverrides, variableOverrides)
+            const resolved = await resolveVariables(overridden, nodes, 'q', [], {}, '', workspaceVariables(), variableOverrides)
+
+            expect(resolved.inputs?.systemMessagePrompt).toBe('Segredo do autor: STATIC_DB_SECRET_VALUE | CLIENTE')
+        })
+    })
+})

@@ -59,6 +59,7 @@ import { InternalFlowiseError } from '../errors/internalFlowiseError'
 import {
     filterOverridableVars,
     getOverridableVars,
+    getRequestVars,
     isNodeParameterOverridable,
     isVariableOverridable,
     replaceVarPlaceholders,
@@ -1049,9 +1050,16 @@ export const resolveVariables = async (
 ): Promise<INodeData> => {
     let flowNodeData = cloneDeep(reactFlowNodeData)
 
+    const paramsObj = flowNodeData['inputs'] ?? {}
+
+    // Xmacna: the request vars are caller-controlled data, never template text. They are not scanned for
+    // {{variables}} here, and they only reach the {{name}} placeholders after everything else was resolved.
+    const requestVars = getRequestVars(paramsObj)
+
     const getParamValues = async (paramsObj: ICommonObject) => {
         for (const key in paramsObj) {
             const paramValue: string = paramsObj[key]
+            if (requestVars && paramsObj[key] === requestVars) continue
             if (Array.isArray(paramValue)) {
                 const resolvedInstances = []
                 for (const param of paramValue) {
@@ -1087,8 +1095,8 @@ export const resolveVariables = async (
         }
     }
 
-    const paramsObj = flowNodeData['inputs'] ?? {}
     await getParamValues(paramsObj)
+    replaceVarPlaceholders(paramsObj, requestVars)
 
     return flowNodeData
 }
@@ -1246,9 +1254,6 @@ export const replaceInputsWithConfig = (
     const inputsObj = flowNodeData[types] ?? {}
 
     getParamValues(inputsObj)
-
-    // Xmacna: resolve {{name}} placeholders with the request vars this chatflow accepts
-    replaceVarPlaceholders(inputsObj, filterOverridableVars(overrideConfig.vars, variableOverrides))
 
     return flowNodeData
 }

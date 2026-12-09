@@ -103,6 +103,15 @@ export const getOverridableVars = (
     return Object.keys(vars).length ? vars : undefined
 }
 
+/**
+ * The request vars the override step leaves in `inputs.vars` of each node, already filtered by the gate
+ * (the same object the sandbox reads `$vars` from). Undefined when the request overrides none.
+ */
+export const getRequestVars = (inputs: ICommonObject | undefined): ICommonObject | undefined => {
+    const vars = inputs?.vars
+    return vars && typeof vars === 'object' && !Array.isArray(vars) ? vars : undefined
+}
+
 const VAR_PLACEHOLDER = /\{\{([^{}]+)\}\}/g
 
 const varToText = (value: unknown): string => {
@@ -118,9 +127,13 @@ const varToText = (value: unknown): string => {
  *
  * `vars` must already be filtered by the override gate. The text is scanned once, so a var value is
  * inserted literally: neither `$&`-style patterns nor placeholders inside it are expanded here.
+ *
+ * Must run after the node inputs had their {{variables}} resolved, never before: request vars are
+ * caller-controlled data, and text inserted earlier would be resolved as if the chatflow author had
+ * written it ({{$vars.x}}, {{$flow.x}}, {{node.data.instance}}).
  */
-export const replaceVarPlaceholders = (inputs: ICommonObject, vars: ICommonObject): void => {
-    if (!Object.keys(vars).length) return
+export const replaceVarPlaceholders = (inputs: ICommonObject, vars: ICommonObject | undefined): void => {
+    if (!vars || !Object.keys(vars).length) return
 
     for (const inputName of Object.keys(inputs)) {
         const inputValue = inputs[inputName]

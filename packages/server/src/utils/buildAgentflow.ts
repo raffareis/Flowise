@@ -51,6 +51,7 @@ import {
 import { ChatFlow } from '../database/entities/ChatFlow'
 import { Variable } from '../database/entities/Variable'
 import { replaceInputsWithConfig, constructGraphs, getAPIOverrideConfig } from '../utils'
+import { getRequestVars, replaceVarPlaceholders } from './overrideSecurity'
 import logger from './logger'
 import { getErrorMessage } from '../errors/utils'
 import { Execution } from '../database/entities/Execution'
@@ -635,6 +636,9 @@ export const resolveVariables = async (
 
     const paramsObj = flowNodeData[types] ?? {}
     await getParamValues(paramsObj)
+
+    // Xmacna: {{name}} placeholders take the request vars last, so their text is never resolved as a template
+    replaceVarPlaceholders(paramsObj, getRequestVars(paramsObj))
 
     return flowNodeData
 }
