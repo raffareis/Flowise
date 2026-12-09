@@ -1,4 +1,10 @@
-import { filterOverridableVars, isNodeParameterOverridable, isVariableOverridable, resolveAPIOverrideConfig } from './overrideSecurity'
+import {
+    filterOverridableVars,
+    isNodeParameterOverridable,
+    isVariableOverridable,
+    replaceVarPlaceholders,
+    resolveAPIOverrideConfig
+} from './overrideSecurity'
 
 const ZEP_LABEL = 'Zep Memory - Open Source'
 
@@ -136,5 +142,114 @@ describe('override gate (FLOWISE_DISABLE_OVERRIDE_SECURITY and its transition mo
         process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
 
         expect(() => resolveAPIOverrideConfig('{not json')).toThrow(SyntaxError)
+    })
+})
+
+describe('replaceVarPlaceholders ({{name}} placeholders in node inputs)', () => {
+    it('replaces every occurrence in every string input', () => {
+        const inputs = {
+            systemMessagePrompt: 'Tabela: {{customPrompt}}\nContexto: {{extraPrompt}}\nDe novo: {{customPrompt}}',
+            humanMessagePrompt: '{{extraPrompt}}'
+        }
+
+        replaceVarPlaceholders(inputs, { customPrompt: 'CURSOS', extraPrompt: 'CLIENTE' })
+
+        expect(inputs).toEqual({
+            systemMessagePrompt: 'Tabela: CURSOS\nContexto: CLIENTE\nDe novo: CURSOS',
+            humanMessagePrompt: 'CLIENTE'
+        })
+    })
+
+    it('inserts the value literally, without expanding replacement patterns', () => {
+        const inputs = { systemMessagePrompt: 'antes {{extraPrompt}} depois' }
+
+        replaceVarPlaceholders(inputs, { extraPrompt: "preço $& $1 $$ $` $'" })
+
+        expect(inputs.systemMessagePrompt).toBe("antes preço $& $1 $$ $` $' depois")
+    })
+
+    it('does not expand a placeholder that arrives inside another var value', () => {
+        const inputs = { systemMessagePrompt: '{{extraPrompt}} | {{customPrompt}}' }
+
+        replaceVarPlaceholders(inputs, { extraPrompt: 'veja {{customPrompt}}', customPrompt: 'SEGREDO' })
+
+        expect(inputs.systemMessagePrompt).toBe('veja {{customPrompt}} | SEGREDO')
+    })
+
+    it('leaves placeholders without a matching var, and other variable syntaxes, untouched', () => {
+        const inputs = {
+            systemMessagePrompt: '{{desconhecida}} {{$vars.extraPrompt}} {dataHora} {{ extraPrompt }}',
+            promptValues: '{"question":"{{question}}","dataHora":"{{setVariable_0.data.instance}}"}'
+        }
+        const before = { ...inputs }
+
+        replaceVarPlaceholders(inputs, { extraPrompt: 'X' })
+
+        expect(inputs).toEqual(before)
+    })
+
+    it('only touches string inputs', () => {
+        const tools = ['{{extraPrompt}}']
+        const inputs = { tools, temperature: 0.3, memory: null, nested: { text: '{{extraPrompt}}' } }
+
+        replaceVarPlaceholders(inputs, { extraPrompt: 'X' })
+
+        expect(inputs).toEqual({ tools: ['{{extraPrompt}}'], temperature: 0.3, memory: null, nested: { text: '{{extraPrompt}}' } })
+        expect(inputs.tools).toBe(tools)
+    })
+
+    it.each([
+        ['a number', 42, '42'],
+        ['a boolean', false, 'false'],
+        ['an object', { a: 1 }, '{"a":1}'],
+        ['null', null, ''],
+        ['an empty string', '', '']
+    ])('renders %s', (_, value, expected) => {
+        const inputs = { systemMessagePrompt: '[{{valor}}]' }
+
+        replaceVarPlaceholders(inputs, { valor: value })
+
+        expect(inputs.systemMessagePrompt).toBe(`[${expected}]`)
+    })
+
+    it('ignores inherited keys such as constructor', () => {
+        const inputs = { systemMessagePrompt: '{{constructor}} {{toString}} {{extraPrompt}}' }
+
+        replaceVarPlaceholders(inputs, { extraPrompt: 'X' })
+
+        expect(inputs.systemMessagePrompt).toBe('{{constructor}} {{toString}} X')
+    })
+
+    describe('with the override gate', () => {
+        const originalFlag = process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+        const prompt = 'Tabela: {{customPrompt}} | Contexto: {{extraPrompt}}'
+        const vars = { customPrompt: 'CURSOS', extraPrompt: 'CLIENTE' }
+        const onlyExtraPrompt = JSON.stringify({
+            overrideConfig: { status: true, nodes: {}, variables: [{ name: 'extraPrompt', type: 'static', enabled: true }] }
+        })
+        const render = (apiConfig?: string) => {
+            const inputs = { systemMessagePrompt: prompt }
+            replaceVarPlaceholders(inputs, filterOverridableVars(vars, resolveAPIOverrideConfig(apiConfig).variableOverrides))
+            return inputs.systemMessagePrompt
+        }
+
+        afterEach(() => {
+            if (originalFlag === undefined) delete process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+            else process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = originalFlag
+        })
+
+        it('uses every var when the gate is lifted', () => {
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+            expect(render()).toBe('Tabela: CURSOS | Contexto: CLIENTE')
+        })
+
+        it('uses only the enabled vars when the chatflow is gated, with the flag on or off', () => {
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+            expect(render(onlyExtraPrompt)).toBe('Tabela: {{customPrompt}} | Contexto: CLIENTE')
+
+            process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'false'
+            expect(render(onlyExtraPrompt)).toBe('Tabela: {{customPrompt}} | Contexto: CLIENTE')
+        })
     })
 })

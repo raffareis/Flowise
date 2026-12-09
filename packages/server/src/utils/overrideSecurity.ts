@@ -67,3 +67,32 @@ export const filterOverridableVars = (vars: unknown, variableOverrides: ICommonO
     if (!vars || typeof vars !== 'object' || Array.isArray(vars)) return {}
     return Object.fromEntries(Object.entries(vars).filter(([variableName]) => isVariableOverridable(variableOverrides, variableName)))
 }
+
+const VAR_PLACEHOLDER = /\{\{([^{}]+)\}\}/g
+
+const varToText = (value: unknown): string => {
+    if (value === null || value === undefined) return ''
+    if (typeof value === 'object') return JSON.stringify(value)
+    return String(value)
+}
+
+/**
+ * Xmacna prompts reference request vars as `{{name}}` (no `$vars.` prefix), e.g. `{{customPrompt}}` and
+ * `{{extraPrompt}}` in the system prompt of the bots. Replaces every occurrence, in every string input
+ * of the node, with the var of that exact name. Placeholders without a matching var are left alone.
+ *
+ * `vars` must already be filtered by the override gate. The text is scanned once, so a var value is
+ * inserted literally: neither `$&`-style patterns nor placeholders inside it are expanded here.
+ */
+export const replaceVarPlaceholders = (inputs: ICommonObject, vars: ICommonObject): void => {
+    if (!Object.keys(vars).length) return
+
+    for (const inputName of Object.keys(inputs)) {
+        const inputValue = inputs[inputName]
+        if (typeof inputValue !== 'string') continue
+
+        inputs[inputName] = inputValue.replace(VAR_PLACEHOLDER, (placeholder: string, variableName: string) =>
+            Object.prototype.hasOwnProperty.call(vars, variableName) ? varToText(vars[variableName]) : placeholder
+        )
+    }
+}

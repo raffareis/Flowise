@@ -56,7 +56,13 @@ import { DocumentStore } from '../database/entities/DocumentStore'
 import { DocumentStoreFileChunk } from '../database/entities/DocumentStoreFileChunk'
 import { CustomMcpServer } from '../database/entities/CustomMcpServer'
 import { InternalFlowiseError } from '../errors/internalFlowiseError'
-import { filterOverridableVars, isNodeParameterOverridable, isVariableOverridable, resolveAPIOverrideConfig } from './overrideSecurity'
+import {
+    filterOverridableVars,
+    isNodeParameterOverridable,
+    isVariableOverridable,
+    replaceVarPlaceholders,
+    resolveAPIOverrideConfig
+} from './overrideSecurity'
 import { StatusCodes } from 'http-status-codes'
 import {
     CreateSecretCommand,
@@ -1233,6 +1239,9 @@ export const replaceInputsWithConfig = (
     const inputsObj = flowNodeData[types] ?? {}
 
     getParamValues(inputsObj)
+
+    // Xmacna: resolve {{name}} placeholders with the request vars this chatflow accepts
+    replaceVarPlaceholders(inputsObj, filterOverridableVars(overrideConfig.vars, variableOverrides))
 
     return flowNodeData
 }
