@@ -61,6 +61,28 @@ export const isVariableOverridable = (variableOverrides: ICommonObject[], variab
 }
 
 /**
+ * The text a node parameter ends up with for this request: the overrideConfig value when the chatflow
+ * accepts that override for the node (plain value, or keyed by node id), otherwise the value saved in the node.
+ */
+export const getNodeTextInputAfterOverride = (
+    nodeData: { id: string; label: string; inputs?: ICommonObject } | undefined,
+    paramName: string,
+    overrideConfig: ICommonObject | undefined,
+    apiOverrideStatus: boolean,
+    nodeOverrides: INodeOverrides
+): string | undefined => {
+    if (!nodeData) return undefined
+
+    const asText = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
+    const saved = asText(nodeData.inputs?.[paramName])
+    if (!apiOverrideStatus || !isNodeParameterOverridable(nodeOverrides, nodeData.label, paramName)) return saved
+
+    const requested = overrideConfig?.[paramName]
+    const isKeyedByNodeId = requested && typeof requested === 'object' && !Array.isArray(requested)
+    return asText(isKeyedByNodeId ? requested[nodeData.id] : requested) ?? saved
+}
+
+/**
  * The vars of an overrideConfig the chatflow accepts. Anything that is not a plain object yields no vars.
  */
 export const filterOverridableVars = (vars: unknown, variableOverrides: ICommonObject[]): ICommonObject => {

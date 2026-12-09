@@ -1,5 +1,6 @@
 import {
     filterOverridableVars,
+    getNodeTextInputAfterOverride,
     getOverridableVars,
     isNodeParameterOverridable,
     isVariableOverridable,
@@ -307,5 +308,65 @@ describe('getOverridableVars (request vars for {{$vars.name}})', () => {
         process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
 
         expect(varsFor(undefined, overrideConfig)).not.toBe(overrideConfig.vars)
+    })
+})
+
+describe('getNodeTextInputAfterOverride (speaker name stored in chat_message.name)', () => {
+    const originalFlag = process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+    const zepNode = {
+        id: 'ZepMemory_1',
+        label: 'Zep Memory - Open Source',
+        inputs: { humanPrefix: 'human', aiPrefix: 'bellamix_generica' }
+    }
+    const request = { humanPrefix: '5511999990000', aiPrefix: 'bella_unidade_x' }
+    const onlyHumanPrefix = JSON.stringify({
+        overrideConfig: { status: true, nodes: { [zepNode.label]: [{ name: 'humanPrefix', enabled: true }] }, variables: [] }
+    })
+    const prefixFor = (prefix: string, apiConfig: string | undefined, overrideConfig: Record<string, unknown> | undefined) => {
+        const { apiOverrideStatus, nodeOverrides } = resolveAPIOverrideConfig(apiConfig)
+        return getNodeTextInputAfterOverride(zepNode, prefix, overrideConfig, apiOverrideStatus, nodeOverrides)
+    }
+
+    afterEach(() => {
+        if (originalFlag === undefined) delete process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+        else process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = originalFlag
+    })
+
+    it('uses the request prefixes when the gate is lifted', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+        expect(prefixFor('humanPrefix', undefined, request)).toBe('5511999990000')
+        expect(prefixFor('aiPrefix', undefined, request)).toBe('bella_unidade_x')
+    })
+
+    it('uses the request prefix only for the parameters a gated chatflow enables', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+        expect(prefixFor('humanPrefix', onlyHumanPrefix, request)).toBe('5511999990000')
+        expect(prefixFor('aiPrefix', onlyHumanPrefix, request)).toBe('bellamix_generica')
+    })
+
+    it('uses the prefixes saved in the node when the chatflow does not accept overrides', () => {
+        delete process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+
+        expect(prefixFor('humanPrefix', undefined, request)).toBe('human')
+        expect(prefixFor('aiPrefix', undefined, request)).toBe('bellamix_generica')
+    })
+
+    it('accepts the override keyed by node id and ignores another node', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+        expect(prefixFor('humanPrefix', undefined, { humanPrefix: { ZepMemory_1: '5521988887777' } })).toBe('5521988887777')
+        expect(prefixFor('humanPrefix', undefined, { humanPrefix: { ZepMemory_0: '5521988887777' } })).toBe('human')
+    })
+
+    it('falls back to the node when the request sends nothing usable, and to undefined without a memory node', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+        const { apiOverrideStatus, nodeOverrides } = resolveAPIOverrideConfig(undefined)
+
+        expect(prefixFor('humanPrefix', undefined, undefined)).toBe('human')
+        expect(prefixFor('humanPrefix', undefined, { humanPrefix: '' })).toBe('human')
+        expect(prefixFor('humanPrefix', undefined, { humanPrefix: 5511 })).toBe('human')
+        expect(getNodeTextInputAfterOverride(undefined, 'humanPrefix', request, apiOverrideStatus, nodeOverrides)).toBeUndefined()
     })
 })

@@ -60,7 +60,7 @@ import {
     getAPIOverrideConfig
 } from '../utils'
 import { validateFileMimeTypeAndExtensionMatch } from './fileValidation'
-import { getOverridableVars } from './overrideSecurity'
+import { getNodeTextInputAfterOverride, getOverridableVars } from './overrideSecurity'
 import { validateFlowAPIKey } from './validateKey'
 import logger from './logger'
 import { utilAddChatMessage } from './addChatMesage'
@@ -557,6 +557,10 @@ export const executeFlow = async ({
     const availableVariables = await appDataSource.getRepository(Variable).findBy(getWorkspaceSearchOptions(workspaceId))
     const { nodeOverrides, variableOverrides, apiOverrideStatus } = getAPIOverrideConfig(chatflow)
 
+    // Xmacna multiplayer: chat_message.name records who spoke, i.e. the memory prefixes in effect for this request
+    const speakerName = (prefix: 'humanPrefix' | 'aiPrefix') =>
+        getNodeTextInputAfterOverride(memoryNode?.data, prefix, incomingInput.overrideConfig, apiOverrideStatus, nodeOverrides)
+
     // Xmacna: request vars the chatflow accepts, for {{$vars.name}} in the ending node (see buildFlow)
     const overridableVars = getOverridableVars(overrideConfig, apiOverrideStatus, variableOverrides)
 
@@ -637,6 +641,7 @@ export const executeFlow = async ({
             const userMessage: Omit<IChatMessage, 'id'> = {
                 role: 'userMessage',
                 content: incomingInput.question,
+                name: speakerName('humanPrefix'),
                 chatflowid: agentflow.id,
                 chatType: chatType || (isEvaluation ? ChatType.EVALUATION : isInternal ? ChatType.INTERNAL : ChatType.EXTERNAL),
                 chatId,
@@ -652,6 +657,7 @@ export const executeFlow = async ({
                 id: apiMessageId,
                 role: 'apiMessage',
                 content: finalResult,
+                name: speakerName('aiPrefix'),
                 chatflowid: agentflow.id,
                 chatType: chatType || (isEvaluation ? ChatType.EVALUATION : isInternal ? ChatType.INTERNAL : ChatType.EXTERNAL),
                 chatId,
@@ -802,6 +808,7 @@ export const executeFlow = async ({
         const userMessage: Omit<IChatMessage, 'id'> = {
             role: 'userMessage',
             content: question,
+            name: speakerName('humanPrefix'),
             chatflowid,
             chatType: chatType || (isEvaluation ? ChatType.EVALUATION : isInternal ? ChatType.INTERNAL : ChatType.EXTERNAL),
             chatId,
@@ -867,6 +874,7 @@ export const executeFlow = async ({
             id: apiMessageId,
             role: 'apiMessage',
             content: resultText,
+            name: speakerName('aiPrefix'),
             chatflowid,
             chatType: chatType || (isEvaluation ? ChatType.EVALUATION : isInternal ? ChatType.INTERNAL : ChatType.EXTERNAL),
             chatId,
