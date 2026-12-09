@@ -445,6 +445,7 @@ export interface IFlowConfig {
     chatHistory: IMessage[]
     apiMessageId: string
     overrideConfig?: ICommonObject
+    vars?: ICommonObject
     state?: ICommonObject
     runtimeChatHistoryLength?: number
 }

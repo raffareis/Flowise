@@ -1,5 +1,6 @@
 import {
     filterOverridableVars,
+    getOverridableVars,
     isNodeParameterOverridable,
     isVariableOverridable,
     replaceVarPlaceholders,
@@ -251,5 +252,60 @@ describe('replaceVarPlaceholders ({{name}} placeholders in node inputs)', () => 
             process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'false'
             expect(render(onlyExtraPrompt)).toBe('Tabela: {{customPrompt}} | Contexto: CLIENTE')
         })
+    })
+})
+
+describe('getOverridableVars (request vars for {{$vars.name}})', () => {
+    const originalFlag = process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+    const overrideConfig = { sessionId: 's1', humanPrefix: '5511999990000', vars: { tom: 'formal', segredo: 'x' } }
+    const onlyTom = JSON.stringify({
+        overrideConfig: { status: true, nodes: {}, variables: [{ name: 'tom', type: 'static', enabled: true }] }
+    })
+    const varsFor = (apiConfig: string | undefined, request: Record<string, unknown> | undefined) => {
+        const { apiOverrideStatus, variableOverrides } = resolveAPIOverrideConfig(apiConfig)
+        return getOverridableVars(request, apiOverrideStatus, variableOverrides)
+    }
+
+    afterEach(() => {
+        if (originalFlag === undefined) delete process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+        else process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = originalFlag
+    })
+
+    it('returns every var, and only the vars, when the gate is lifted', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+        expect(varsFor(undefined, overrideConfig)).toEqual({ tom: 'formal', segredo: 'x' })
+    })
+
+    it('returns only the enabled vars of a gated chatflow', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+        expect(varsFor(onlyTom, overrideConfig)).toEqual({ tom: 'formal' })
+
+        delete process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+        expect(varsFor(onlyTom, overrideConfig)).toEqual({ tom: 'formal' })
+    })
+
+    it('returns nothing when the chatflow does not accept overrides', () => {
+        delete process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY
+
+        expect(varsFor(undefined, overrideConfig)).toBeUndefined()
+        expect(
+            varsFor(JSON.stringify({ overrideConfig: { status: false, variables: [{ name: 'tom', enabled: true }] } }), overrideConfig)
+        ).toBeUndefined()
+    })
+
+    it('returns nothing when the request sends no usable vars', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+        expect(varsFor(undefined, undefined)).toBeUndefined()
+        expect(varsFor(undefined, { sessionId: 's1' })).toBeUndefined()
+        expect(varsFor(undefined, { vars: 'tom=formal' })).toBeUndefined()
+        expect(varsFor(onlyTom, { vars: { segredo: 'x' } })).toBeUndefined()
+    })
+
+    it('does not hand out the object of the request, which the override step rewrites in place', () => {
+        process.env.FLOWISE_DISABLE_OVERRIDE_SECURITY = 'true'
+
+        expect(varsFor(undefined, overrideConfig)).not.toBe(overrideConfig.vars)
     })
 })

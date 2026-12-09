@@ -58,6 +58,7 @@ import { CustomMcpServer } from '../database/entities/CustomMcpServer'
 import { InternalFlowiseError } from '../errors/internalFlowiseError'
 import {
     filterOverridableVars,
+    getOverridableVars,
     isNodeParameterOverridable,
     isVariableOverridable,
     replaceVarPlaceholders,
@@ -573,13 +574,19 @@ export const buildFlow = async ({
     const initializedNodes: Set<string> = new Set()
     const reversedGraph = constructGraphs(reactFlowNodes, reactFlowEdges, { isReversed: true }).graph
 
+    // Xmacna: {{$vars.name}} takes the request vars from this object (see getGlobalVariable). Upstream stopped
+    // spreading the whole overrideConfig here (#6279), which also dropped them; only the vars the chatflow
+    // accepts come back, never the other overrideConfig keys.
+    const overridableVars = getOverridableVars(overrideConfig, apiOverrideStatus, variableOverrides)
+
     const flowData: ICommonObject = {
         chatflowid,
         chatflowId: chatflowid,
         chatId,
         sessionId,
         chatHistory,
-        apiMessageId
+        apiMessageId,
+        ...(overridableVars && { vars: overridableVars })
     }
     while (nodeQueue.length) {
         const { nodeId, depth } = nodeQueue.shift() as INodeQueue

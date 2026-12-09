@@ -60,6 +60,7 @@ import {
     getAPIOverrideConfig
 } from '../utils'
 import { validateFileMimeTypeAndExtensionMatch } from './fileValidation'
+import { getOverridableVars } from './overrideSecurity'
 import { validateFlowAPIKey } from './validateKey'
 import logger from './logger'
 import { utilAddChatMessage } from './addChatMesage'
@@ -556,13 +557,17 @@ export const executeFlow = async ({
     const availableVariables = await appDataSource.getRepository(Variable).findBy(getWorkspaceSearchOptions(workspaceId))
     const { nodeOverrides, variableOverrides, apiOverrideStatus } = getAPIOverrideConfig(chatflow)
 
+    // Xmacna: request vars the chatflow accepts, for {{$vars.name}} in the ending node (see buildFlow)
+    const overridableVars = getOverridableVars(overrideConfig, apiOverrideStatus, variableOverrides)
+
     const flowConfig: IFlowConfig = {
         chatflowid,
         chatflowId: chatflow.id,
         chatId,
         sessionId,
         chatHistory,
-        apiMessageId
+        apiMessageId,
+        ...(overridableVars && { vars: overridableVars })
     }
 
     logger.debug(`[server]: [${orgId}]: Start building flow ${chatflowid}`)

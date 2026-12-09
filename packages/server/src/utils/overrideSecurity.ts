@@ -68,6 +68,19 @@ export const filterOverridableVars = (vars: unknown, variableOverrides: ICommonO
     return Object.fromEntries(Object.entries(vars).filter(([variableName]) => isVariableOverridable(variableOverrides, variableName)))
 }
 
+/**
+ * The vars a chatflow lets a request reach `{{$vars.name}}` with, or undefined when it overrides none.
+ */
+export const getOverridableVars = (
+    overrideConfig: ICommonObject | undefined,
+    apiOverrideStatus: boolean,
+    variableOverrides: ICommonObject[]
+): ICommonObject | undefined => {
+    if (!apiOverrideStatus || !overrideConfig?.vars) return undefined
+    const vars = filterOverridableVars(overrideConfig.vars, variableOverrides)
+    return Object.keys(vars).length ? vars : undefined
+}
+
 const VAR_PLACEHOLDER = /\{\{([^{}]+)\}\}/g
 
 const varToText = (value: unknown): string => {
