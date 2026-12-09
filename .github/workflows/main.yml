@@ -35,7 +35,9 @@ jobs:
             - run: pnpm build
               env:
                   NODE_OPTIONS: '--max_old_space_size=4096'
-            - run: pnpm test:coverage
+            # Pacotes em serie: com os 4 test:coverage em paralelo no runner, o validateFlowData.test.ts do upstream
+            # falhou em 2 de 4 execucoes (Jest carrega flowise-components real via jsdom/@tootallnate/once ESM).
+            - run: pnpm test:coverage --concurrency=1
             - name: Cypress install
               run: pnpm cypress install
             - name: Install dependencies (Cypress Action)
