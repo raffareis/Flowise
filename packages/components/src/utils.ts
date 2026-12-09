@@ -809,7 +809,8 @@ export const mapChatMessageToBaseMessage = async (chatmessages: any[] = [], orgI
                                     text: messageContent
                                 },
                                 ...imageContents
-                            ]
+                            ],
+                            name: toChatMessageName(message.name)
                         })
                     )
                 } catch (e) {
@@ -817,7 +818,7 @@ export const mapChatMessageToBaseMessage = async (chatmessages: any[] = [], orgI
                     chatHistory.push(new HumanMessage({ content: message.content || '', name: toChatMessageName(message.name) }))
                 }
             } else {
-                chatHistory.push(new HumanMessage(message.content || ''))
+                chatHistory.push(new HumanMessage({ content: message.content || '', name: toChatMessageName(message.name) }))
             }
         }
     }
