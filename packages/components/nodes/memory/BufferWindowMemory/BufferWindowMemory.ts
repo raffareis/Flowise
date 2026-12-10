@@ -13,6 +13,38 @@ import { BufferWindowMemory, BufferWindowMemoryInput } from '@langchain/classic/
 import { BaseMessage } from '@langchain/core/messages'
 import { DataSource } from 'typeorm'
 
+const MESSAGE_TOKEN_OVERHEAD = 4
+const DEFAULT_TOKEN_WINDOW_K = 100
+
+export const estimateMessageTokens = (message: { content?: unknown; name?: unknown }): number => {
+    const content = typeof message.content === 'string' ? message.content : ''
+    const name = typeof message.name === 'string' ? message.name : ''
+    return Math.ceil((content.length + name.length) / 3.5) + MESSAGE_TOKEN_OVERHEAD
+}
+
+export const trimMessagesByTokenLimit = <T extends { content?: unknown; name?: unknown }>(
+    messagesAsc: T[],
+    maxTokenLimit?: number
+): T[] => {
+    if (!maxTokenLimit || !Number.isFinite(maxTokenLimit) || maxTokenLimit <= 0) {
+        return messagesAsc
+    }
+
+    const keptDesc: T[] = []
+    let usedTokens = 0
+    for (let i = messagesAsc.length - 1; i >= 0; i--) {
+        const msg = messagesAsc[i]
+        const msgTokens = estimateMessageTokens(msg)
+        if (usedTokens + msgTokens > maxTokenLimit) {
+            break
+        }
+        usedTokens += msgTokens
+        keptDesc.push(msg)
+    }
+
+    return keptDesc.reverse()
+}
+
 class BufferWindowMemory_Memory implements INode {
     label: string
     name: string
@@ -42,6 +74,14 @@ class BufferWindowMemory_Memory implements INode {
                 description: 'Window of size k to surface the last k back-and-forth to use as memory.'
             },
             {
+                label: 'Max Token Limit',
+                name: 'maxTokenLimit',
+                type: 'number',
+                description: 'Optional maximum token budget across returned messages (newest first, no LLM call).',
+                optional: true,
+                additionalParams: true
+            },
+            {
                 label: 'Session Id',
                 name: 'sessionId',
                 type: 'string',
@@ -63,6 +103,7 @@ class BufferWindowMemory_Memory implements INode {
 
     async init(nodeData: INodeData, _: string, options: ICommonObject): Promise<any> {
         const k = nodeData.inputs?.k as string
+        const rawMaxTokenLimit = nodeData.inputs?.maxTokenLimit as string | number | undefined
         const sessionId = nodeData.inputs?.sessionId as string
         const memoryKey = (nodeData.inputs?.memoryKey as string) ?? 'chat_history'
 
@@ -71,11 +112,20 @@ class BufferWindowMemory_Memory implements INode {
         const chatflowid = options.chatflowid as string
         const orgId = options.orgId as string
 
+        const parsedMaxTokens =
+            rawMaxTokenLimit !== undefined && rawMaxTokenLimit !== null && rawMaxTokenLimit !== ''
+                ? parseInt(String(rawMaxTokenLimit), 10)
+                : undefined
+        const maxTokenLimit = parsedMaxTokens && Number.isFinite(parsedMaxTokens) && parsedMaxTokens > 0 ? parsedMaxTokens : undefined
+        const parsedK = parseInt(k, 10)
+        const resolvedK = Number.isFinite(parsedK) ? parsedK : maxTokenLimit ? DEFAULT_TOKEN_WINDOW_K : parsedK
+
         const obj: Partial<BufferWindowMemoryInput> & BufferMemoryExtendedInput = {
             returnMessages: true,
             sessionId,
             memoryKey,
-            k: parseInt(k, 10),
+            k: resolvedK,
+            maxTokenLimit,
             appDataSource,
             databaseEntities,
             chatflowid,
@@ -92,6 +142,7 @@ interface BufferMemoryExtendedInput {
     databaseEntities: IDatabaseEntity
     chatflowid: string
     orgId: string
+    maxTokenLimit?: number
 }
 
 class BufferWindowMemoryExtended extends FlowiseWindowMemory implements MemoryMethods {
@@ -100,6 +151,7 @@ class BufferWindowMemoryExtended extends FlowiseWindowMemory implements MemoryMe
     chatflowid: string
     orgId: string
     sessionId = ''
+    maxTokenLimit?: number
 
     constructor(fields: BufferWindowMemoryInput & BufferMemoryExtendedInput) {
         super(fields)
@@ -108,6 +160,7 @@ class BufferWindowMemoryExtended extends FlowiseWindowMemory implements MemoryMe
         this.databaseEntities = fields.databaseEntities
         this.chatflowid = fields.chatflowid
         this.orgId = fields.orgId
+        this.maxTokenLimit = fields.maxTokenLimit
     }
 
     async getChatMessages(
@@ -118,20 +171,19 @@ class BufferWindowMemoryExtended extends FlowiseWindowMemory implements MemoryMe
         const id = overrideSessionId ? overrideSessionId : this.sessionId
         if (!id) return []
 
-        let chatMessage = await this.appDataSource.getRepository(this.databaseEntities['ChatMessage']).find({
-            where: {
-                sessionId: id,
-                chatflowid: this.chatflowid
-            },
-            order: {
-                createdDate: 'ASC'
-            }
-        })
-
-        if (this.k <= 0) {
-            chatMessage = []
-        } else {
-            chatMessage = chatMessage.slice(-this.k * 2)
+        let chatMessage: any[] = []
+        if (this.k > 0) {
+            const recentDesc = await this.appDataSource.getRepository(this.databaseEntities['ChatMessage']).find({
+                where: {
+                    sessionId: id,
+                    chatflowid: this.chatflowid
+                },
+                order: {
+                    createdDate: 'DESC'
+                },
+                take: this.k * 2
+            })
+            chatMessage = trimMessagesByTokenLimit(recentDesc.reverse(), this.maxTokenLimit)
         }
 
         if (prependMessages?.length) {
@@ -163,4 +215,4 @@ class BufferWindowMemoryExtended extends FlowiseWindowMemory implements MemoryMe
     }
 }
 
-module.exports = { nodeClass: BufferWindowMemory_Memory }
+module.exports = { nodeClass: BufferWindowMemory_Memory, estimateMessageTokens, trimMessagesByTokenLimit }
