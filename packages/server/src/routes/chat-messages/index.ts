@@ -3,8 +3,7 @@ import chatMessageController from '../../controllers/chat-messages'
 const router = express.Router()
 
 // CREATE
-// NOTE: Unused route
-// router.post(['/', '/:id'], chatMessageController.createChatMessage)
+router.post('/:id', chatMessageController.createChatMessage)
 
 // READ
 router.get(['/', '/:id'], chatMessageController.getAllChatMessages)
