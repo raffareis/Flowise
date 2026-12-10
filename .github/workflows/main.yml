@@ -61,4 +61,5 @@ jobs:
               with:
                   install: false
                   working-directory: packages/server
-                  browser: chrome
+                  # Cypress 13.13 nao conecta ao Chrome 158 do runner (09/12/2026); o Electron embutido nao depende dele.
+                  browser: electron
