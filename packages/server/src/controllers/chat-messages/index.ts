@@ -33,15 +33,88 @@ const getFeedbackTypeFilters = (_feedbackTypeFilters: ChatMessageRatingType[]): 
     }
 }
 
+const ALLOWED_ROLES = new Set(['apiMessage', 'userMessage'])
+const ALLOWED_CHAT_TYPES = new Set([ChatType.EXTERNAL, ChatType.INTERNAL])
+
 const createChatMessage = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        if (!req.body) {
+        if (!req.params?.id) {
+            throw new InternalFlowiseError(
+                StatusCodes.PRECONDITION_FAILED,
+                'Error: chatMessagesController.createChatMessage - id not provided!'
+            )
+        }
+        if (!req.body || typeof req.body !== 'object') {
             throw new InternalFlowiseError(
                 StatusCodes.PRECONDITION_FAILED,
                 'Error: chatMessagesController.createChatMessage - request body not provided!'
             )
         }
-        const apiResponse = await chatMessagesService.createChatMessage(req.body)
+        const workspaceId = req.user?.activeWorkspaceId
+        if (!workspaceId) {
+            throw new InternalFlowiseError(
+                StatusCodes.UNAUTHORIZED,
+                'Error: chatMessagesController.createChatMessage - workspace not found!'
+            )
+        }
+        const chatflowid = req.params.id
+        const chatflow = await chatflowsService.getChatflowByIdForWorkspace(chatflowid, workspaceId)
+        if (!chatflow) {
+            return res.status(404).send('Chatflow not found')
+        }
+
+        const { sessionId, content, role, name, chatId, chatType, memoryType, createdDate } = req.body as Record<string, unknown>
+        if (typeof sessionId !== 'string' || !sessionId.trim()) {
+            throw new InternalFlowiseError(
+                StatusCodes.BAD_REQUEST,
+                'Error: chatMessagesController.createChatMessage - sessionId must be a non-empty string!'
+            )
+        }
+        if (typeof content !== 'string' || !content.trim()) {
+            throw new InternalFlowiseError(
+                StatusCodes.BAD_REQUEST,
+                'Error: chatMessagesController.createChatMessage - content must be a non-empty string!'
+            )
+        }
+        if (typeof role !== 'string' || !ALLOWED_ROLES.has(role)) {
+            throw new InternalFlowiseError(
+                StatusCodes.BAD_REQUEST,
+                'Error: chatMessagesController.createChatMessage - role must be apiMessage or userMessage!'
+            )
+        }
+
+        let parsedCreatedDate: Date | undefined
+        if (createdDate !== undefined && createdDate !== null && createdDate !== '') {
+            const candidate = new Date(String(createdDate))
+            if (Number.isNaN(candidate.getTime())) {
+                throw new InternalFlowiseError(
+                    StatusCodes.BAD_REQUEST,
+                    'Error: chatMessagesController.createChatMessage - createdDate must be a valid date!'
+                )
+            }
+            parsedCreatedDate = candidate
+        }
+
+        const resolvedChatType =
+            typeof chatType === 'string' && ALLOWED_CHAT_TYPES.has(chatType as ChatType) ? (chatType as ChatType) : ChatType.EXTERNAL
+
+        const payload: Record<string, unknown> = {
+            chatflowid,
+            sessionId: sessionId.trim(),
+            chatId: typeof chatId === 'string' && chatId.trim() ? chatId.trim() : sessionId.trim(),
+            role,
+            content,
+            chatType: resolvedChatType,
+            memoryType: typeof memoryType === 'string' && memoryType.trim() ? memoryType.trim() : 'Buffer Window Memory'
+        }
+        if (typeof name === 'string' && name.trim()) {
+            payload.name = name.trim()
+        }
+        if (parsedCreatedDate) {
+            payload.createdDate = parsedCreatedDate
+        }
+
+        const apiResponse = await chatMessagesService.createChatMessage(payload)
         return res.json(parseAPIResponse(apiResponse))
     } catch (error) {
         next(error)
