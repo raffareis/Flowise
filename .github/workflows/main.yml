@@ -35,7 +35,9 @@ jobs:
             - run: pnpm build
               env:
                   NODE_OPTIONS: '--max_old_space_size=4096'
-            - run: pnpm test:coverage
+            # Pacotes em serie: com os 4 test:coverage em paralelo no runner, o validateFlowData.test.ts do upstream
+            # falhou em 2 de 4 execucoes (Jest carrega flowise-components real via jsdom/@tootallnate/once ESM).
+            - run: pnpm test:coverage --concurrency=1
             - name: Cypress install
               run: pnpm cypress install
             - name: Install dependencies (Cypress Action)
@@ -43,12 +45,21 @@ jobs:
               with:
                   working-directory: ./
                   runTests: false
+            # O ping interno da action (got) nao repete ERR_SOCKET_CLOSED_BEFORE_CONNECTION do Node 24 e aborta
+            # em ~20 ms, antes do servidor subir (09/12/2026, v7.1.5 e v7.4.11). Subimos e esperamos aqui.
+            - name: Start server for Cypress
+              working-directory: packages/server
+              run: |
+                  nohup pnpm start > "$RUNNER_TEMP/flowise-server.log" 2>&1 &
+                  for i in $(seq 1 120); do
+                    curl -sf -o /dev/null http://127.0.0.1:3000/api/v1/ping && { echo "server up in ${i}s"; exit 0; }
+                    sleep 1
+                  done
+                  cat "$RUNNER_TEMP/flowise-server.log"; exit 1
             - name: Cypress test
               uses: cypress-io/github-action@bc22e01685c56e89e7813fd8e26f33dc47f87e15 # v7.1.5
               with:
                   install: false
                   working-directory: packages/server
-                  start: pnpm start
-                  wait-on: 'http://localhost:3000'
-                  wait-on-timeout: 120
-                  browser: chrome
+                  # Cypress 13.13 nao conecta ao Chrome 158 do runner (09/12/2026); o Electron embutido nao depende dele.
+                  browser: electron
