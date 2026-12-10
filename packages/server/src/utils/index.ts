@@ -245,8 +245,11 @@ export const getStartingNodes = (graph: INodeDirectedGraph, endNodeId: string) =
     const walkGraph = (nodeId: string) => {
         const depth = depthQueue[nodeId]
         graph[nodeId].flatMap((id) => {
-            depthQueue[id] = Math.max(depthQueue[id] ?? 0, depth + 1)
-            walkGraph(id)
+            const nextDepth = depth + 1
+            if (depthQueue[id] === undefined || nextDepth > depthQueue[id]) {
+                depthQueue[id] = nextDepth
+                walkGraph(id)
+            }
         })
     }
 
